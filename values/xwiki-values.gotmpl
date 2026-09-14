@@ -3,6 +3,18 @@ image:
   # Postgres variant (replaces Bitnami MySQL dependency).
   tag: {{ printf "%s-postgres-tomcat" (.Values.xwiki.version | default "17.10.15") | quote }}
 probes:
+  startup:
+    enabled: false
+    exec:
+      command:
+        - /bin/sh
+        - -c
+        - "test -f /xwiki-ready"
+    initialDelaySeconds: 300
+    timeoutSeconds: 10
+    periodSeconds: 30
+    failureThreshold: 120
+    successThreshold: 1
   liveness:
     enabled: false
   readiness:
@@ -63,3 +75,11 @@ containerSecurityContext:
       - ALL
   seccompProfile:
     type: RuntimeDefault
+  primary:
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 30
+      timeoutSeconds: 5
+      periodSeconds: 10
+      failureThreshold: 60
+      successThreshold: 1
