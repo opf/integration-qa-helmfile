@@ -134,6 +134,9 @@ xwiki:
   version: {{ $xwikiVersion | quote }}
   postgresql:
     password: {{ $xwikiDbPassword | quote }}
+  openproject:
+    clientId: xwiki-client-id
+    clientSecret: xwiki-client-secret
   extensions:
     openproject:
       version: {{ $xwikiExtVersion | quote }}

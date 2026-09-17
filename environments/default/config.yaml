@@ -174,6 +174,10 @@ xwiki:
   version: '18.4.5'
   postgresql:
     password: xwiki
+  # OIDC client to be registered in XWiki for OpenProject
+  openproject:
+    clientId: op-client-id
+    clientSecret: op-client-secret
   extensions:
     openproject:
       version: '1.2.0'

@@ -101,3 +101,24 @@ xwiki:
   extraEnvVars:
     - name: EXTENSION_OPENPROJECT_VERSION
       value: {{ $xwikiExtensionOpenProjectVersion | default "1.2.0" | quote }}
+    - name: OPENPROJECT_HOST
+      value: "https://{{ pullpreview_public_dns }}"
+    - name: XWIKI_OAUTH_CLIENT_ID
+      value: xwiki-client-id
+    - name: XWIKI_OAUTH_CLIENT_SECRET
+      value: xwiki-client-secret
+    - name: OPENPROJECT_OAUTH_CLIENT_ID
+      value: op-client-id
+    - name: OPENPROJECT_OAUTH_CLIENT_SECRET
+      value: op-client-secret
+  extraVolumes:
+    - name: xwiki-entrypoint
+      configMap:
+        name: xwiki-entrypoint-configmap
+        defaultMode: 0755
+  extraVolumeMounts:
+    - name: xwiki-entrypoint
+      mountPath: /entrypoint.sh
+      subPath: entrypoint.sh
+  mysql:
+    enabled: true
