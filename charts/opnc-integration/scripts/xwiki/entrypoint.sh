@@ -1,6 +1,6 @@
 #!/bin/bash
 
-set -uo pipefail
+set -euo pipefail
 
 start_time=$SECONDS
 
@@ -12,7 +12,8 @@ rm -f "$READY_FILE"
 BASE_URL="http://localhost:8080"
 REST_URL="$BASE_URL/rest"
 WEBAPPS_DIR=/usr/local/tomcat/webapps/ROOT/WEB-INF
-XWIKI_VERSION=$(sed -n 's/^version=//p' $WEBAPPS_DIR/version.properties)
+EXT_FILE="/usr/local/tomcat/webapps/ROOT/META-INF/extension.xed"
+XWIKI_VERSION=$(grep -oPm1 '(?<=<version>)[^<]+' $EXT_FILE)
 EXTENSION_REPO="/usr/local/xwiki/data/extension/repository"
 FLAVOR_NAME="xwiki-platform-distribution-flavor-xip"
 XWIKI_DOWNLOAD_URL="https://nexus.xwiki.org/nexus/content/repositories/releases/org/xwiki"
@@ -110,24 +111,6 @@ wait_for_url() {
 
     echo "[ERROR] Timeout waiting for $label"
     exit 1
-}
-
-wait_for_openproject_metadata() {
-    local url="$REST_URL/openproject/metadata"
-    local attempt=1
-
-    while [ "$attempt" -le "$RETRY_API_CHECK_MAX_ATTEMPTS" ]; do
-        if curl -sf "$url" | grep -q '"instanceId"'; then
-            echo "[INFO] OpenProject metadata endpoint is ready."
-            return 0
-        fi
-        echo "[INFO] Waiting for OpenProject metadata endpoint... ($attempt/$RETRY_API_CHECK_MAX_ATTEMPTS)"
-        sleep "$RETRY_SLEEP_SECONDS"
-        attempt=$((attempt + 1))
-    done
-
-    echo "[ERROR] Timeout waiting for OpenProject metadata endpoint at $url"
-    return 1
 }
 
 echo "############################################"
@@ -230,20 +213,27 @@ EXT_REQ_BODY='
   </property>
 </jobRequest>'
 
+# Form token to be used in the API requests to XWiki
+FORM_TOKEN=""
+##################################################################################################
+# These functions MUST NOT exit the script on failure; they should return an error code instead. #
+# This ensures that XWiki server keeps running even if an API request fails.                     #
+##################################################################################################
 get_form_token() {
     local attempt=1 token=""
 
     while [ "$attempt" -le "$RETRY_MAX_ATTEMPTS" ]; do
         token=$(curl -sSI "$REST_URL" -u "$SUPER_ADMIN_AUTH" | grep -oP 'XWiki-Form-Token: \K[a-zA-Z0-9_-]+' || echo "")
         if [ -n "$token" ]; then
-            echo "$token"
+            FORM_TOKEN="$token"
             return 0
         fi
-        echo "[INFO] Waiting for XWiki form token... ($attempt/$RETRY_MAX_ATTEMPTS)"
+        echo "[INFO] Form token unavailable. Retrying ($attempt/$RETRY_MAX_ATTEMPTS)."
         sleep "$RETRY_SLEEP_SECONDS"
         attempt=$((attempt + 1))
     done
 
+    echo "[ERROR] Form token unavailable after $RETRY_MAX_ATTEMPTS attempts."
     return 1
 }
 
@@ -253,7 +243,7 @@ function install_extension() {
     local job_suffix="$3"
     local namespace="${4:-wiki:xwiki}"
     local attempt=1
-    local namespaces_block
+    local namespaces_block=""
 
     if [ -z "$namespace" ]; then
         namespaces_block='<list xmlns=""/>'
@@ -264,13 +254,6 @@ function install_extension() {
     while [ "$attempt" -le "$RETRY_MAX_ATTEMPTS" ]; do
         local req_body install_status job_state status_response
 
-        FORM_TOKEN=$(get_form_token) || FORM_TOKEN=""
-        if [ -z "$FORM_TOKEN" ]; then
-            echo "[INFO] Form token unavailable for extension install retry ($attempt/$RETRY_MAX_ATTEMPTS)."
-            sleep "$RETRY_SLEEP_SECONDS"
-            attempt=$((attempt + 1))
-            continue
-        fi
 
         req_body="${EXT_REQ_BODY//%job_id%/install-$job_suffix}"
         req_body="${req_body//%extension_id%/$ext_id}"
@@ -333,14 +316,6 @@ function setup_openproject_connection() {
     while [ "$attempt" -le "$RETRY_MAX_ATTEMPTS" ]; do
         local timestamp op_conn_id conn_status
 
-        FORM_TOKEN=$(get_form_token) || FORM_TOKEN=""
-        if [ -z "$FORM_TOKEN" ]; then
-            echo "[INFO] Form token unavailable for OpenProject connection retry ($attempt/$RETRY_MAX_ATTEMPTS)."
-            sleep "$RETRY_SLEEP_SECONDS"
-            attempt=$((attempt + 1))
-            continue
-        fi
-
         timestamp=$(date +%s%3N)
         op_conn_id="Connection$timestamp"
         conn_status=$(curl -sS -XPOST "$REST_URL/wikis/xwiki/spaces/OpenProject/spaces/Code/spaces/OpenProjectConfigurations/pages/$op_conn_id/openproject/configurations" \
@@ -368,19 +343,29 @@ function setup_openproject_connection() {
     return 1
 }
 
+wait_for_openproject_metadata() {
+    local url="$REST_URL/openproject/metadata"
+    local attempt=1
+
+    while [ "$attempt" -le "$RETRY_API_CHECK_MAX_ATTEMPTS" ]; do
+        if curl -sf "$url" | grep -q '"instanceId"'; then
+            echo "[INFO] OpenProject metadata endpoint is ready."
+            return 0
+        fi
+        echo "[INFO] Waiting for OpenProject metadata endpoint... ($attempt/$RETRY_API_CHECK_MAX_ATTEMPTS)"
+        sleep "$RETRY_SLEEP_SECONDS"
+        attempt=$((attempt + 1))
+    done
+
+    echo "[ERROR] Timeout waiting for OpenProject metadata endpoint at $url"
+    return 1
+}
+
 function add_openproject_oidc_client() {
     local attempt=1
 
     while [ "$attempt" -le "$RETRY_MAX_ATTEMPTS" ]; do
         local client_status
-
-        FORM_TOKEN=$(get_form_token) || FORM_TOKEN=""
-        if [ -z "$FORM_TOKEN" ]; then
-            echo "[INFO] Form token unavailable. Retrying ($attempt/$RETRY_MAX_ATTEMPTS)."
-            sleep "$RETRY_SLEEP_SECONDS"
-            attempt=$((attempt + 1))
-            continue
-        fi
 
         client_status=$(curl -sS -XPOST "$REST_URL/wikis/xwiki/spaces/XWiki/spaces/OIDC/spaces/Provider/pages/Clients/objects" \
             -H "XWiki-Form-Token: $FORM_TOKEN" \
@@ -406,23 +391,31 @@ function add_openproject_oidc_client() {
     return 1
 }
 
-echo "############################################"
-echo "# Install OpenProject Extensions           #"
-echo "############################################"
-install_extension "com.xwiki.licensing:application-licensing-test-api" "1.32.3" "licensing-api" "wiki:xwiki"
-install_extension "com.xwiki.projectmanagement:project-management-openproject-ui" "$EXTENSION_OPENPROJECT_VERSION" "openproject-ui" "wiki:xwiki"
+get_form_token
+if [ -z "$FORM_TOKEN" ]; then
+    echo "[INFO] Skipping extension install and openproject setup: form token is missing."
+else
+    echo "############################################"
+    echo "# Install OpenProject Extensions           #"
+    echo "############################################"
+    install_extension "com.xwiki.licensing:application-licensing-test-api" "1.32.3" "licensing-api" "wiki:xwiki"
+    install_extension "com.xwiki.projectmanagement:project-management-openproject-ui" "$EXTENSION_OPENPROJECT_VERSION" "openproject-ui" "wiki:xwiki"
 
-echo "############################################"
-echo "# Verify OpenProject Metadata Endpoint     #"
-echo "############################################"
-wait_for_openproject_metadata
+    echo "############################################"
+    echo "# Verify OpenProject Metadata Endpoint     #"
+    echo "############################################"
+    wait_for_openproject_metadata
 
-echo "############################################"
-echo "# Setup OpenProject Connection             #"
-echo "############################################"
-setup_openproject_connection || true
+    echo "############################################"
+    echo "# Setup OpenProject Connection             #"
+    echo "############################################"
+    setup_openproject_connection
 
-add_openproject_oidc_client || true
+    echo "############################################"
+    echo "# Register OpenProject OIDC Client         #"
+    echo "############################################"
+    add_openproject_oidc_client
+fi
 
-# Keep Tomcat in the foreground even when setup steps are still retrying or failed.
+# Bring the XWiki server to the foreground.
 wait
