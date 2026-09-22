@@ -11,6 +11,36 @@ if [[ -n "$OP_GIT_SOURCE_BRANCH" || "$OP_USE_LOCAL_SOURCE" == 'true' ]]; then
     done
 fi
 
+function wait_for_xwiki() {
+    local start_time=$SECONDS
+    local sleep_time=30
+	local elapsed_time=0
+
+    while true; do
+        if curl -sSf "http://xwiki/rest" > /dev/null; then
+            break
+        fi
+
+        elapsed_time=$((SECONDS - start_time))
+        # gradually reduce sleep time as the elapsed time increases
+        # to check more frequently during the end of the installation process.
+        if [ $elapsed_time -gt 1200 ]; then # after 20 minutes
+            sleep_time=15 # 15 seconds polling interval
+        elif [ $elapsed_time -gt 1500 ]; then # after 25 minutes
+            sleep_time=10 # 10 seconds polling interval
+        elif [ $elapsed_time -gt 1800 ]; then # after 30 minutes
+            sleep_time=5 # 5 seconds polling interval
+        fi
+
+        echo "[INFO] Waiting for XWiki to be reachable..."
+        sleep $sleep_time
+    done
+}
+
+if [ -n "$OPENPROJECT_WIKI__PROVIDERS" ]; then
+	wait_for_xwiki
+fi
+
 args=()
 for arg in "$@"; do
     # Replace '/app/'' with './'
