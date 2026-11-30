@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, oauth2Tags, skipUnlessSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { OpenProjectAdminStoragesPage, OpenProjectHomePage } from '../../../pageobjects/openproject';
+import { replaceNextcloudStorageOauthClientCredentials } from '../../../utils/openproject-api';
 import {
   getNextcloudStorageOauthClientCredentials,
   isKubectlAvailable,
@@ -27,12 +28,10 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
     async ({ page }) => {
       const adminStorages = new OpenProjectAdminStoragesPage(page);
       let homePage: OpenProjectHomePage;
-      let credentials: StorageOauthClientCredentials;
 
-      logInfo('TC-2257', 'Setup: admin session + load/recreate NC OAuth credentials');
+      logInfo('TC-2257', 'Setup: admin session');
       try {
         homePage = await loginOpenProjectAsStorageAdmin(page);
-        credentials = await loadStorageOauthCredentials(page);
       } catch (error: unknown) {
         logError('TC-2257', 'Setup failed:', getErrorMessage(error));
         throw error;
@@ -43,7 +42,7 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
         async () => {
           logInfo('TC-2257', 'Step 1: Opening Nextcloud storage admin edit');
           await homePage.navigateToAdminStoragesSettings();
-          await homePage.waitForAdminStoragesSettingsUrl();
+          await homePage.waitForAdminStoragesSettingsUrl(30_000);
           await adminStorages.openNextcloudStorage();
           await expect(adminStorages.getLocator('replaceNextcloudOAuthButton').first()).toBeAttached({
             timeout: 15000,
@@ -54,7 +53,10 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
       await test.step(
         'Re-enter/update the OAuth client ID and client secret, then save',
         async () => {
-          logInfo('TC-2257', 'Step 2: Re-entering Nextcloud OAuth client credentials');
+          logInfo('TC-2257', 'Step 2: Loading credentials and replacing via Admin UI');
+          // Load/recreate only here — nc-oauth deletes the old NC client; apply to OP via API
+          // immediately so a later UI flake cannot leave the stack with broken OAuth.
+          const credentials = await loadStorageOauthCredentials(page);
           await adminStorages.reenterNextcloudOAuthCredentials(
             credentials.clientId,
             credentials.clientSecret,
@@ -76,7 +78,10 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
   );
 });
 
-/** kubectl/rails when available; else NC admin recreates OAuth client (CI/Docker). */
+/**
+ * kubectl/rails when available (re-enter same secret). Else NC nc-oauth recreate + OP API
+ * sync before returning (CI/Docker).
+ */
 async function loadStorageOauthCredentials(page: Page): Promise<StorageOauthClientCredentials> {
   if (await isKubectlAvailable()) {
     try {
@@ -96,7 +101,12 @@ async function loadStorageOauthCredentials(page: Page): Promise<StorageOauthClie
     await loginNextcloudAsAdmin(ncPage, {
       redirectPath: '/index.php/settings/admin/openproject',
     });
-    return await recreateNextcloudOpenProjectOauthClientCredentials(ncPage);
+    const credentials = await recreateNextcloudOpenProjectOauthClientCredentials(ncPage);
+    await replaceNextcloudStorageOauthClientCredentials(
+      credentials.clientId,
+      credentials.clientSecret,
+    );
+    return credentials;
   } finally {
     await ncPage.close();
   }
