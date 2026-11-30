@@ -1,11 +1,11 @@
 {{- $publicDns := requiredEnv "PULLPREVIEW_PUBLIC_DNS" -}}
 {{- $setupMethod := env "INTEGRATION_SETUP_METHOD" | default "sso-external" -}}
-{{- $opVersion := env "OPENPROJECT_VERSION" | default "17" -}}
+{{- $opVersion := env "OPENPROJECT_VERSION" | default "18.0-rc-slim" -}}
 {{- $opBranch := env "OPENPROJECT_BRANCH" -}}
-{{- $ncVersion := env "NEXTCLOUD_VERSION" | default "34" -}}
+{{- $ncVersion := env "NEXTCLOUD_VERSION" | default "35" -}}
 {{- $ncBranch := env "NEXTCLOUD_BRANCH" -}}
 {{- $kcVersion := env "KEYCLOAK_VERSION" | default "26.2.5" -}}
-{{- $ioVersion := env "INTEGRATION_OPENPROJECT_VERSION" -}}
+{{- $ioVersion := env "INTEGRATION_OPENPROJECT_VERSION" | default "3.3.0" -}}
 {{- $ioBranch := env "INTEGRATION_OPENPROJECT_GIT_BRANCH" -}}
 {{- $xwikiVersion := env "XWIKI_VERSION" | default "17.10.15" -}}
 {{- $xwikiExtVersion := env "XWIKI_EXTENSION_OPENPROJECT_VERSION" | default "1.2.0" -}}

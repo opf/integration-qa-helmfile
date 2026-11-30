@@ -126,7 +126,7 @@ latest_integration_openproject_patch() {
 }
 
 resolve_integration_openproject_source() {
-  effective_io_ver="${IN_IO_VER:-}"
+  effective_io_ver="${IN_IO_VER:-3.3.0}"
   effective_io_branch="${IN_IO_BRANCH:-}"
 
   if [[ -n "${effective_io_branch}" ]]; then
@@ -173,8 +173,8 @@ display_or_default() {
   fi
 }
 
-effective_op_ver="${IN_OP_VER:-17}"
-effective_nc_ver="${IN_NC_VER:-34}"
+effective_op_ver="${IN_OP_VER:-18.0-rc-slim}"
+effective_nc_ver="${IN_NC_VER:-35}"
 effective_xwiki_ver="${IN_XWIKI_VER:-17.10.15}"
 effective_xwiki_ext="${IN_XWIKI_EXT:-1.2.0}"
 effective_gitlab_ver="${IN_GITLAB_VER:-v19.4.1}"

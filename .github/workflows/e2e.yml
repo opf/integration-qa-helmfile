@@ -7,12 +7,12 @@ run-name: >-
       github.event.inputs.setup_method,
       format(
         'OP {0}{1}',
-        github.event.inputs.openproject_version != '' && github.event.inputs.openproject_version || '17',
+        github.event.inputs.openproject_version != '' && github.event.inputs.openproject_version || '18.0-rc-slim',
         github.event.inputs.openproject_branch != '' && format(' ({0})', github.event.inputs.openproject_branch) || ''
       ),
       format(
         'NC {0}{1}',
-        github.event.inputs.nextcloud_version != '' && github.event.inputs.nextcloud_version || '34',
+        github.event.inputs.nextcloud_version != '' && github.event.inputs.nextcloud_version || '35',
         github.event.inputs.nextcloud_branch != '' && format(' ({0})', github.event.inputs.nextcloud_branch) || ''
       ),
       github.event.inputs.integration_app_branch != '' && format('app ({0})', github.event.inputs.integration_app_branch) || (github.event.inputs.integration_app_version != '' && format('app {0}', github.event.inputs.integration_app_version) || 'app default'),
@@ -87,7 +87,7 @@ on:
         options:
           - corporate
       openproject_version:
-        description: "[OpenProject] Image tag (empty = 17)"
+        description: "[OpenProject] Image tag (empty = 18.0-rc-slim)"
         required: false
         type: string
       openproject_branch:
@@ -100,7 +100,7 @@ on:
         default: true
         type: boolean
       nextcloud_version:
-        description: "[Nextcloud] Image tag (empty = 34)"
+        description: "[Nextcloud] Image tag (empty = 35)"
         required: false
         type: string
       nextcloud_branch:
@@ -108,7 +108,7 @@ on:
         required: false
         type: string
       integration_app_version:
-        description: "[Integration app] Version"
+        description: "[Integration app] Version (empty = 3.3.0)"
         required: false
         type: string
       integration_app_branch:

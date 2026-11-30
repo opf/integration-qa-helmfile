@@ -106,7 +106,7 @@ nextcloud:
       version: '2.8.1'
 
 openproject:
-  version: '17'
+  version: '18.0-rc-slim'
 ```
 
 Once the `override.yaml` file is updated, redeploy the charts using the desired command:

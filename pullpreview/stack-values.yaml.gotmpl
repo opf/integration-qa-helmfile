@@ -15,8 +15,8 @@
 {{- $squashtmVersion := trim (env "SQUASHTM_VERSION") -}}
 
 {{- $stackProfile := trim (env "STACK_PROFILE") | default "full" -}}
-{{- $appVersion := $integrationOpenProjectVersion | default $integrationAppVersion -}}
-{{- $openprojectImageTag := $openprojectVersion | default "17" -}}
+{{- $appVersion := $integrationOpenProjectVersion | default $integrationAppVersion | default "3.3.0" -}}
+{{- $openprojectImageTag := $openprojectVersion | default "18.0-rc-slim" -}}
 {{- $xwikiImageTag := $xwikiVersion | default "17.10.15" -}}
 {{- $openprojectSourcePath := "/home/app/openproject" -}}
 opnc-integration:
