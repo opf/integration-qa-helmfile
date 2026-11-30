@@ -64,11 +64,12 @@ on:
       squash_iteration_id:
         description: "[Squash] Squash TM iteration ID for result import"
         required: false
+        default: "6"
         type: string
       squash_sync_test_plan:
         description: "[Squash] Fill iteration with test cases"
         required: false
-        default: false
+        default: true
         type: boolean
       setup_method:
         description: "[Stack] Integration setup mode"
