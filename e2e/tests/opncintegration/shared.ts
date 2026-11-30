@@ -30,6 +30,7 @@ import {
 import {
   deleteWorkPackageFileLinksByName,
   ensureOpenProjectLocalUser,
+  findOpenProjectRoleByName,
   findOpenProjectUser,
   listWorkPackageFileLinks,
   setUserAdmin,
@@ -41,6 +42,7 @@ import {
   isNextcloudUserConnectedToOpenProject,
 } from '../../utils/nextcloud-api';
 import {
+  OpenProjectAdminRolesPage,
   OpenProjectAdminStoragesPage,
   OpenProjectHomePage,
   OpenProjectLoginPage,
@@ -51,7 +53,10 @@ import {
   NextcloudLoginPage,
   NextcloudPersonalSettingsPage,
 } from '../../pageobjects/nextcloud';
-import { runAutomaticallyManagedStorageSync } from '../../utils/openproject-oauth-tokens';
+import {
+  E2E_NO_FILES_ROLE,
+  runAutomaticallyManagedStorageSync,
+} from '../../utils/openproject-oauth-tokens';
 
 export type { SessionOptions } from '../../utils/auth-session';
 
@@ -559,6 +564,33 @@ export async function ensureSecondaryIntegrationUserProvisioned(
   await savePersona(page.context(), 'secondary');
   await page.context().clearCookies();
   return user;
+}
+
+/**
+ * Ensure project role without storage file perms exists (view project/WP/file links).
+ * OP API cannot create roles — Admin UI when missing. Leaves no browser session.
+ */
+export async function ensureE2ENoFilesProjectRole(page: Page): Promise<void> {
+  const existing = await findOpenProjectRoleByName(E2E_NO_FILES_ROLE);
+  if (existing) {
+    logInfo('OpenProject role already exists: %s (id=%s)', E2E_NO_FILES_ROLE, existing.id);
+    return;
+  }
+
+  logInfo('Creating OpenProject role %s via Admin UI', E2E_NO_FILES_ROLE);
+  await loginOpenProjectAsStorageAdmin(page);
+  const rolesPage = new OpenProjectAdminRolesPage(page);
+  await rolesPage.navigateTo();
+  await rolesPage.waitForReady();
+  if (await rolesPage.hasRoleNamed(E2E_NO_FILES_ROLE)) {
+    await page.context().clearCookies();
+    return;
+  }
+  await rolesPage.createProjectRole({
+    name: E2E_NO_FILES_ROLE,
+    permissions: ['view_project', 'view_work_packages', 'view_file_links'],
+  });
+  await page.context().clearCookies();
 }
 
 /**
