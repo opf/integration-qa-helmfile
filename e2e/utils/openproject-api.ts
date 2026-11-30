@@ -311,14 +311,21 @@ export async function setUserAdmin(
   await updateUserAdminStatus(userId, isAdmin, credentials);
 }
 
-async function findRoleByName(
+export async function findOpenProjectRoleByName(
   roleName: string,
-  credentials: AdminCredentials
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
 ): Promise<OpenProjectApiRole | undefined> {
   const data = await apiRequest<RolesCollection>('/roles', 'GET', credentials);
   return data._embedded?.elements?.find(
     (role) => role.name.toLowerCase() === roleName.toLowerCase()
   );
+}
+
+async function findRoleByName(
+  roleName: string,
+  credentials: AdminCredentials
+): Promise<OpenProjectApiRole | undefined> {
+  return findOpenProjectRoleByName(roleName, credentials);
 }
 
 function getPrincipalIdFromHref(principalHref: string): number | undefined {

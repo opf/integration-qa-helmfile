@@ -567,6 +567,41 @@
     "storageOAuthCompletedLabel": {
       "by": "locator",
       "value": "turbo-frame#storage_oauth_client_section .Label--success:has-text('Completed'), turbo-frame#storage_oauth_client_section :text('Storage OAuth')"
+    },
+
+    "adminRolesHeading": {
+      "by": "getByRole",
+      "value": {
+        "role": "heading",
+        "name": "Roles and permissions"
+      }
+    },
+    "adminRolesNewLink": {
+      "by": "locator",
+      "value": "a[href$='/admin/roles/new'], a[href*='/admin/roles/new']"
+    },
+    "adminRoleNameInput": {
+      "by": "locator",
+      "value": "#role_name, input[name='role[name]']"
+    },
+    "adminRolePermissionViewProject": {
+      "by": "locator",
+      "value": "input[type='checkbox'][value='view_project'], input[name='role[permissions][]'][value='view_project']"
+    },
+    "adminRolePermissionViewWorkPackages": {
+      "by": "locator",
+      "value": "input[type='checkbox'][value='view_work_packages'], input[name='role[permissions][]'][value='view_work_packages']"
+    },
+    "adminRolePermissionViewFileLinks": {
+      "by": "locator",
+      "value": "input[type='checkbox'][value='view_file_links'], input[name='role[permissions][]'][value='view_file_links']"
+    },
+    "adminRoleCreateButton": {
+      "by": "getByRole",
+      "value": {
+        "role": "button",
+        "name": "Create"
+      }
     }
   }
 }

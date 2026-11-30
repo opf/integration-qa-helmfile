@@ -230,22 +230,24 @@ export async function runCleanupUncontaineredFileLinksJob(
   }
 }
 
-const E2E_NO_FILES_ROLE = 'E2E No Files';
+/** Project role without storage file perms (AMPF sync → NC ACL 0). */
+export const E2E_NO_FILES_ROLE = 'E2E No Files';
 
 /**
  * Keep OP project membership (WP access) but strip file-storage permissions so AMPF
  * sync sets Nextcloud ACL to 0. Raw NC ACL strips are undone by the next sync when the
  * user still has read_files/write_files on a Member role.
+ *
+ * Returns true when kubectl rails runner completed (includes sync). Returns false when
+ * kubectl is unavailable — callers use Admin UI role + membership API + Sync now.
  */
 export async function revokeAmpfAccessByStrippingFilePermissions(
   userLogin: string,
   projectIdentifier: string,
   options: { namespace?: string; storageName?: string } = {},
-): Promise<void> {
+): Promise<boolean> {
   if (!(await isKubectlAvailable())) {
-    throw new Error(
-      `Failed to revoke AMPF access for '${userLogin}' on '${projectIdentifier}': kubectl unavailable (requires cluster exec)`,
-    );
+    return false;
   }
   const login = userLogin.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const project = projectIdentifier.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -283,6 +285,7 @@ export async function revokeAmpfAccessByStrippingFilePermissions(
       projectIdentifier,
       E2E_NO_FILES_ROLE,
     );
+    return true;
   } catch (error: unknown) {
     throw new Error(
       `Failed to revoke AMPF access for '${userLogin}' on '${projectIdentifier}': ${getErrorMessage(error)}`,
