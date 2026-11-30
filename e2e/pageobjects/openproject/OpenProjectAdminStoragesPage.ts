@@ -244,8 +244,71 @@ export class OpenProjectAdminStoragesPage extends OpenProjectBasePage {
   async clickSyncNow(): Promise<void> {
     const sync = this.getLocator('storageSyncNowButton').first();
     await sync.waitFor({ state: 'visible', timeout: 15000 });
+    const checkedAtBefore =
+      (await this.getLocator('storageHealthCheckedAt').first().textContent().catch(() => ''))?.trim() ??
+      '';
     await sync.click();
     logInfo('Clicked storage Sync now');
+    // UI only queues perform_later — wait until a reload shows an updated Last synced stamp
+    // (or Sync now is back after the queued banner). Folder waiters still gate NC ACL.
+    await this.waitForAmpfSyncSettled(checkedAtBefore);
+  }
+
+  /**
+   * Sync now queues perform_later and turbo-streams "Synchronization queued"; the page does
+   * not live-update when the job finishes. Reload until Last sync text changes, or — when the
+   * UI stamp is minute-precision and unchanged — until Healthy + Sync now after a short settle
+   * (jobs typically finish in ~1–2s).
+   */
+  async waitForAmpfSyncSettled(
+    checkedAtBefore: string,
+    timeoutMs = 120_000,
+  ): Promise<void> {
+    const queuedSeen = await this.getLocator('storageSyncQueuedMessage')
+      .first()
+      .waitFor({ state: 'visible', timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+    const startedAt = Date.now();
+
+    await expect
+      .poll(
+        async () => {
+          await this.page.reload({ waitUntil: 'domcontentloaded' });
+          await this.page
+            .waitForURL(/\/admin\/settings\/storages\/\d+/, { timeout: 15000 })
+            .catch(() => undefined);
+
+          const checkedAt =
+            (await this.getLocator('storageHealthCheckedAt')
+              .first()
+              .textContent()
+              .catch(() => ''))?.trim() ?? '';
+          if (checkedAt && (!checkedAtBefore || checkedAt !== checkedAtBefore)) {
+            logInfo('AMPF sync settled: health checked-at=%s', checkedAt);
+            return true;
+          }
+
+          // Last sync is minute-precision — same-minute re-sync looks unchanged.
+          const healthy = await this.getLocator('storageHealthPill')
+            .first()
+            .isVisible({ timeout: 2000 })
+            .catch(() => false);
+          const syncReady = await this.getLocator('storageSyncNowButton')
+            .first()
+            .isVisible({ timeout: 2000 })
+            .catch(() => false);
+          if (queuedSeen && healthy && syncReady && Date.now() - startedAt >= 8_000) {
+            logInfo(
+              'AMPF sync settled: Healthy after enqueue (Last sync stamp unchanged — minute precision)',
+            );
+            return true;
+          }
+          return false;
+        },
+        { timeout: timeoutMs, intervals: [2000, 5000] },
+      )
+      .toBe(true);
   }
 
   async runHealthChecksNow(): Promise<void> {

@@ -9,6 +9,7 @@ import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
   ensureUserIsNotProjectMember,
+  isProjectNextcloudStorageLinked,
 } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
@@ -17,6 +18,7 @@ import {
   ensureAmpfStorageSynced,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
 
@@ -39,7 +41,11 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       logInfo('TC-2262', 'Setup: provision %s and ensure not a Demo member', bob.username);
       try {
         await ensureSecondaryIntegrationUserProvisioned(page);
-        await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
+        if (!(await isProjectNextcloudStorageLinked(DEMO_PROJECT))) {
+          await loginOpenProjectAsStorageAdmin(page);
+          await ensureProjectHasNextcloudStorage(DEMO_PROJECT, page);
+          await page.context().clearCookies();
+        }
         await ensureUserIsNotProjectMember(bob.username, DEMO_PROJECT);
         if (bob.email) {
           await ensureUserIsNotProjectMember(bob.email, DEMO_PROJECT).catch(() => undefined);
@@ -72,7 +78,6 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
           await ensureAmpfWebDavAccess(bob, { projectFolder: ampProjectFolder });
           await waitForAmpfFolderVisibleToUser(bob, {
             projectFolder: ampProjectFolder,
-            timeoutMs: 120_000,
           });
         },
       );

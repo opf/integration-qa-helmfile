@@ -180,12 +180,24 @@ export class OpenProjectFilePickerModal extends OpenProjectBasePage {
   /** Enter a folder row by clicking its caret (preferred OpenProject picker navigation). */
   async navigateIntoFolder(folderName: string): Promise<void> {
     const row = this.getLocator('filesPickerListItem').filter({ hasText: folderName }).first();
-    await row.waitFor({ state: 'visible', timeout: 15000 });
+    const loading = this.getLocator('filesPickerLoadingIndicator');
+    // OP storage listing can lag WebDAV seed; poll for the row instead of a single 15s wait.
+    await expect
+      .poll(
+        async () => {
+          if (await loading.isVisible({ timeout: 500 }).catch(() => false)) {
+            await loading.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => undefined);
+          }
+          return row.isVisible({ timeout: 2000 }).catch(() => false);
+        },
+        { timeout: 60_000, intervals: [1000, 2000, 5000] },
+      )
+      .toBe(true);
+
     const caret = row.locator(this.getCssLocatorValue('filesPickerListItemCaret')).first();
     await caret.waitFor({ state: 'visible', timeout: 10000 });
     await caret.click();
 
-    const loading = this.getLocator('filesPickerLoadingIndicator');
     if (await loading.isVisible({ timeout: 500 }).catch(() => false)) {
       await loading.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => undefined);
     }

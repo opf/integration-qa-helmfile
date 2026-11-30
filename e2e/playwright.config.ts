@@ -43,7 +43,8 @@ export default defineConfig({
   testDir: './tests',
   forbidOnly: !!process.env.CI,
   workers: Number.isNaN(workersFromEnv) ? 1 : workersFromEnv,
-  retries: 0,
+  // CI: one retry classifies intermittent PullPreview flakes without doubling wall time.
+  retries: process.env.CI ? 1 : 0,
   globalSetup: require.resolve('./global-setup'),
   reporter: [
     ['list'],

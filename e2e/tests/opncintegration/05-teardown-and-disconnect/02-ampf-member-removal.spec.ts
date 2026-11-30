@@ -11,6 +11,7 @@ import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
   ensureUserIsNotProjectMember,
+  isProjectNextcloudStorageLinked,
 } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
@@ -19,6 +20,7 @@ import {
   ensureAmpfStorageSynced,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
 
@@ -45,13 +47,16 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
       );
       try {
         await ensureSecondaryIntegrationUserProvisioned(page);
-        await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
+        if (!(await isProjectNextcloudStorageLinked(DEMO_PROJECT))) {
+          await loginOpenProjectAsStorageAdmin(page);
+          await ensureProjectHasNextcloudStorage(DEMO_PROJECT, page);
+          await page.context().clearCookies();
+        }
         await ensureUserIsProjectMember(bob.username, DEMO_PROJECT, 'Member');
         await ensureAmpfStorageSynced(page);
         await ensureAmpfWebDavAccess(bob, { projectFolder: ampProjectFolder });
         await waitForAmpfFolderVisibleToUser(bob, {
           projectFolder: ampProjectFolder,
-          timeoutMs: 120_000,
         });
       } catch (error: unknown) {
         logError('TC-2270', 'Setup failed:', getErrorMessage(error));
@@ -80,7 +85,6 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
           await denyAmpfProjectFolderAccess(bob, { projectFolder: ampProjectFolder });
           await waitForAmpfFolderHiddenFromUser(bob, {
             projectFolder: ampProjectFolder,
-            timeoutMs: 120_000,
           });
         },
       );

@@ -592,8 +592,9 @@ export async function ensureAmpfStorageSynced(page: Page): Promise<void> {
   await homePage.waitForAdminStoragesSettingsUrl();
   const adminStorages = new OpenProjectAdminStoragesPage(page);
   await adminStorages.openNextcloudStorage();
+  // clickSyncNow waits until health_checked_at updates (job finished). Folder waiters
+  // still gate Nextcloud ACL / mount visibility after that.
   await adminStorages.clickSyncNow();
-  // Folder waiters (waitForAmpfFolder*) are the hard gate — do not poll Last sync.
   await page.context().clearCookies();
 }
 

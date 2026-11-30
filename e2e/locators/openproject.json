@@ -536,6 +536,15 @@
         "name": "Sync now"
       }
     },
+    "storageHealthCheckedAt": {
+      "by": "locator",
+      "value": "[data-test-selector='storage-health-checked-at']"
+    },
+    "storageSyncQueuedMessage": {
+      "by": "locator",
+      "value": "text=/Synchronization queued/i"
+    },
+
     "replaceNextcloudOAuthButton": {
       "by": "locator",
       "value": "a[href*='oauth_client/new'], a[aria-labelledby]:has(+ tool-tip:has-text('Replace Nextcloud OAuth')), turbo-frame#storage_oauth_client_section a[href*='oauth_client']"
