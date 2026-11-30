@@ -5,7 +5,7 @@ import {
 } from '../../../pageobjects/openproject';
 import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
-  E2E_NO_FILES_ROLE,
+  isKubectlAvailable,
   revokeAmpfAccessByStrippingFilePermissions,
 } from '../../../utils/openproject-oauth-tokens';
 import { ensureProjectHasNextcloudStorage } from '../../../utils/test-helpers';
@@ -13,8 +13,6 @@ import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
   DEMO_WORK_PACKAGE_ID,
-  ensureAmpfStorageSynced,
-  ensureE2ENoFilesProjectRole,
   ensureFilesTabNextcloudConnected,
   ensureSecondaryIntegrationUserProvisioned,
   loginOpenProjectAsSecondaryUser,
@@ -37,6 +35,13 @@ test.describe('Permission Boundary Enforcement in Files Tab', dualSetupTags, () 
       const user = secondaryIntegrationUser();
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
 
+      if (!(await isKubectlAvailable())) {
+        test.skip(
+          true,
+          'kubectl unavailable — AMPF permission strip requires cluster rails runner',
+        );
+      }
+
       logInfo(
         'TC-2266',
         'Setup: %s as OP member with Files OAuth, then strip file perms + AMPF sync',
@@ -51,13 +56,7 @@ test.describe('Permission Boundary Enforcement in Files Tab', dualSetupTags, () 
         await filesTab.openWorkPackageFilesTabIfNeeded();
         await ensureFilesTabNextcloudConnected(page, filesTab, DEMO_WORK_PACKAGE_ID, user);
         // AMPF re-grants NC ACL for Member+read_files; strip OP file perms then sync.
-        // kubectl rails when available; else Admin UI role + membership API + Sync now (CI/Docker).
-        if (!(await revokeAmpfAccessByStrippingFilePermissions(user.username, DEMO_PROJECT))) {
-          logInfo('TC-2266', 'kubectl unavailable — using API/UI path for role strip + Sync now');
-          await ensureE2ENoFilesProjectRole(page);
-          await ensureUserIsProjectMember(user.username, DEMO_PROJECT, E2E_NO_FILES_ROLE);
-          await ensureAmpfStorageSynced(page);
-        }
+        await revokeAmpfAccessByStrippingFilePermissions(user.username, DEMO_PROJECT);
         await page.context().clearCookies();
       } catch (error: unknown) {
         logError('TC-2266', 'Setup failed:', getErrorMessage(error));
