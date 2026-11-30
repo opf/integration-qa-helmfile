@@ -1,13 +1,16 @@
+import type { Page } from '@playwright/test';
 import { test, expect, oauth2Tags, skipUnlessSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { OpenProjectAdminStoragesPage, OpenProjectHomePage } from '../../../pageobjects/openproject';
 import {
   getNextcloudStorageOauthClientCredentials,
   isKubectlAvailable,
+  recreateNextcloudOpenProjectOauthClientCredentials,
+  type StorageOauthClientCredentials,
 } from '../../../utils/openproject-oauth-tokens';
 import { getErrorMessage } from '../../../utils/error-utils';
-import { logInfo, logError } from '../../../utils/logger';
-import { loginOpenProjectAsStorageAdmin } from '../shared';
+import { logInfo, logError, logWarn } from '../../../utils/logger';
+import { loginNextcloudAsAdmin, loginOpenProjectAsStorageAdmin } from '../shared';
 
 // Numbered 08 (not 05) so alphabetic suite order runs after token refresh/revocation:
 // Replace Nextcloud OAuth clears user OAuthClientTokens and would poison 06/07 if run first.
@@ -24,19 +27,12 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
     async ({ page }) => {
       const adminStorages = new OpenProjectAdminStoragesPage(page);
       let homePage: OpenProjectHomePage;
-      let credentials: { clientId: string; clientSecret: string };
+      let credentials: StorageOauthClientCredentials;
 
-      if (!(await isKubectlAvailable())) {
-        test.skip(
-          true,
-          'kubectl unavailable — load storage OAuth credentials requires cluster rails runner',
-        );
-      }
-
-      logInfo('TC-2257', 'Setup: admin session + load current NC OAuth credentials');
+      logInfo('TC-2257', 'Setup: admin session + load/recreate NC OAuth credentials');
       try {
         homePage = await loginOpenProjectAsStorageAdmin(page);
-        credentials = await getNextcloudStorageOauthClientCredentials();
+        credentials = await loadStorageOauthCredentials(page);
       } catch (error: unknown) {
         logError('TC-2257', 'Setup failed:', getErrorMessage(error));
         throw error;
@@ -79,3 +75,29 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
     },
   );
 });
+
+/** kubectl/rails when available; else NC admin recreates OAuth client (CI/Docker). */
+async function loadStorageOauthCredentials(page: Page): Promise<StorageOauthClientCredentials> {
+  if (await isKubectlAvailable()) {
+    try {
+      return await getNextcloudStorageOauthClientCredentials();
+    } catch (error: unknown) {
+      logWarn(
+        'TC-2257 rails credential load failed; falling back to NC nc-oauth: %s',
+        getErrorMessage(error),
+      );
+    }
+  } else {
+    logInfo('TC-2257', 'kubectl unavailable — recreating NC OAuth client via nc-oauth');
+  }
+
+  const ncPage = await page.context().newPage();
+  try {
+    await loginNextcloudAsAdmin(ncPage, {
+      redirectPath: '/index.php/settings/admin/openproject',
+    });
+    return await recreateNextcloudOpenProjectOauthClientCredentials(ncPage);
+  } finally {
+    await ncPage.close();
+  }
+}
