@@ -21,7 +21,7 @@ The Playwright project lives under `e2e/` in this repository. Paths below are **
 - `locators/`: JSON locator definitions for each product (`openproject.json`, `nextcloud.json`, `keycloak.json`).
 - `utils/`: Shared helpers (config, env/hosts, API clients, error handling, logging, version detection, test helpers).
 - `global-setup.ts`: Pre-test setup (Kubernetes setup-job wait, version detection, env var enrichment).
-- `playwright.config.ts`: Playwright runner config (headless by default, workers, retries, etc.).
+- `playwright.config.ts`: Playwright runner config (headless by default, workers, retries, etc.). `retries: 1` when `CI` is set (else `0`) — one CI retry classifies PullPreview intermittents; prefer condition waits (AMPF folder visibility, file-picker row poll after WebDAV seed) over more retries.
 - Spec discovery order: with `workers: 1` / `fullyParallel: false`, Playwright runs specs alphabetically by path. Specs that mutate shared stack state (e.g. marketplace install → latest app) must run **after** tests that need the older helm-pinned version. Prefer numeric filename prefixes (as in `00-installation-and-upgrade/` and `02-project-storages/`) when order matters.
 
 Page object inheritance:
@@ -131,6 +131,11 @@ try {
   - Optionally waits for Kubernetes `setup-job` completion when `SETUP_JOB_CHECK=true` (uses `utils/pod-waiter.ts`).
   - Runs `detectAllVersions()` from `utils/version-detect.ts` to populate version-related env vars (OpenProject, Nextcloud, Keycloak, etc.) if not already set.
   - Persists resolved `SETUP_METHOD` into `test-results/e2e-env.json` for workers.
+- **Browser session reuse (`storageState`):**
+  - Project `auth-setup` (`tests/auth.setup.ts`) runs before `op-integration-tests`, wipes `e2e/.auth/`, and writes persona files (`storage-admin`, `integration`, `secondary`, `nc-admin`). That directory is gitignored — never commit it. On SSO, `afterAll` calls `restoreAliceAdminStatus`.
+  - No project-level `use.storageState`. Shared helpers in `tests/opncintegration/shared.ts` (`loginOpenProjectAs*`, `loginNextcloudAs*`) restore cookies via `ensureWithRecovery` in `utils/auth-session.ts`, then navigate. On miss they UI-login once, rewrite the persona file, and continue. Pass `{ cold: true }` (or call page-object login directly) for specs that assert login UX (e.g. `sso-logins`, OAuth connect/disconnect/revoke).
+  - Prefer those helpers over `clearCookies()` + full login for role hops. Do **not** `savePersona` from a context that just logged out or revoked tokens; call `invalidatePersona(name)` if a shared file may be poisoned.
+  - Keep `E2E_WORKERS=1` — shared persona files are not multi-worker-safe. For manual chaos: delete or empty a file under `e2e/.auth/` mid-suite; the next helper restore must re-login.
 
 ## Type Safety
 
@@ -284,6 +289,8 @@ E2E_ENV=pullpreview \
 - Default worker configuration:
   - Single worker (`workers: 1`), overridable via `E2E_WORKERS` or `--workers`.
   - Integration projects set `fullyParallel: false` so specs run sequentially (alphabetic path order).
+- Retries: `CI` → 1 attempt after failure (reported as flaky if then pass); local → 0. Do not raise retries to hide AMPF/WebDAV/picker lag — wait for the condition instead.
+- AMPF sync completion: prefer `Storages::AutomaticallyManagedStorageSyncJob.perform_now` via kubectl (`runAutomaticallyManagedStorageSync`). UI **Sync now** only queues `perform_later`; `clickSyncNow` waits for enqueue + Healthy (Last sync is minute-precision). Folder waiters / `ensureAmpfWebDavAccess` still gate NC ACL. Docker E2E has no kubectl — UI path only. Full-stack NC `beforestart` always waits on Keycloak; do not set `keycloak.enabled: false` with Nextcloud.
 - Video recording: **on by default** for UI projects (`playwright.config.ts` `use.video.mode`). Disable with `E2E_VIDEO=off`. Videos land under `e2e/test-results/`.
 - Match Playwright to the deployed auth mode (`SETUP_METHOD` or `environments/override.yaml`):
   - OAuth2 stack: `@oauth2` runs; `@sso-external` skips. Grep: `--grep @oauth2`.

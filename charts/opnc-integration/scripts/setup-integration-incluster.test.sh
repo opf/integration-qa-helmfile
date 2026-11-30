@@ -47,4 +47,19 @@ grep -Fq '"openproject_instance_url":"https://op.example"' "${tmp}" || fail "oau
 grep -Fq '"href": "urn:openproject-org:api:v3:storages:Nextcloud"' "${tmp}" || fail "non-identity href was rewritten"
 pass "identity rewrite to public HTTPS"
 
+# NC 35 AMPF: OpenProject must join admin group (subadmin alone → OCS 104).
+grep -Fq "users/OpenProject/groups" "${ROOT}/setup-integration.sh" \
+  || fail "setup-integration.sh missing OpenProject → admin group grant"
+grep -Fq "groupid=admin" "${ROOT}/setup-integration.sh" \
+  || fail "setup-integration.sh missing groupid=admin for AMPF privileges"
+grep -Fxq "ensure_openproject_ampf_privileges" "${ROOT}/setup-integration.sh" \
+  || fail "setup-integration.sh must call ensure_openproject_ampf_privileges"
+# OCS 102 = group missing; must not be treated as success.
+if grep -Fq '<statuscode>102</statuscode>' "${ROOT}/setup-integration.sh"; then
+  fail "setup-integration.sh must not treat OCS 102 as success"
+fi
+grep -Fq '<statuscode>100</statuscode>' "${ROOT}/setup-integration.sh" \
+  || fail "setup-integration.sh must require OCS 100 for AMPF privilege grants"
+pass "AMPF admin-group privilege grant present"
+
 echo "[PASS] setup-integration in-cluster helpers"

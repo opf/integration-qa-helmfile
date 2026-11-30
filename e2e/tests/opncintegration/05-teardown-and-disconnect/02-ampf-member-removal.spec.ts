@@ -1,6 +1,6 @@
 import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
-import { NextcloudFilesPage, NextcloudLoginPage } from '../../../pageobjects/nextcloud';
+import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
 import {
   denyAmpfProjectFolderAccess,
   ensureAmpfWebDavAccess,
@@ -11,6 +11,7 @@ import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
   ensureUserIsNotProjectMember,
+  isProjectNextcloudStorageLinked,
 } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
@@ -18,6 +19,8 @@ import {
   ampProjectFolder,
   ensureAmpfStorageSynced,
   ensureSecondaryIntegrationUserProvisioned,
+  loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
 
@@ -35,7 +38,6 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
     squashTestCase(2270, { stepCount: 3 }),
     async ({ page }) => {
       const bob = secondaryIntegrationUser();
-      const ncLogin = new NextcloudLoginPage(page);
       const filesPage = new NextcloudFilesPage(page);
 
       logInfo(
@@ -45,13 +47,16 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
       );
       try {
         await ensureSecondaryIntegrationUserProvisioned(page);
-        await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
+        if (!(await isProjectNextcloudStorageLinked(DEMO_PROJECT))) {
+          await loginOpenProjectAsStorageAdmin(page);
+          await ensureProjectHasNextcloudStorage(DEMO_PROJECT, page);
+          await page.context().clearCookies();
+        }
         await ensureUserIsProjectMember(bob.username, DEMO_PROJECT, 'Member');
         await ensureAmpfStorageSynced(page);
         await ensureAmpfWebDavAccess(bob, { projectFolder: ampProjectFolder });
         await waitForAmpfFolderVisibleToUser(bob, {
           projectFolder: ampProjectFolder,
-          timeoutMs: 120_000,
         });
       } catch (error: unknown) {
         logError('TC-2270', 'Setup failed:', getErrorMessage(error));
@@ -80,7 +85,6 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
           await denyAmpfProjectFolderAccess(bob, { projectFolder: ampProjectFolder });
           await waitForAmpfFolderHiddenFromUser(bob, {
             projectFolder: ampProjectFolder,
-            timeoutMs: 120_000,
           });
         },
       );
@@ -89,8 +93,7 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
         'Log in to Nextcloud as Bob and verify the Demo Project AMPF folder is no longer visible or accessible',
         async () => {
           logInfo('TC-2270', 'Step 3: Verifying AMPF folder hidden in NC UI for %s', bob.username);
-          await page.context().clearCookies();
-          await ncLogin.login(bob.username, bob.password, {
+          await loginNextcloudAsSecondaryUser(page, {
             redirectPath: '/index.php/apps/files/files',
           });
           await filesPage.waitForReady();

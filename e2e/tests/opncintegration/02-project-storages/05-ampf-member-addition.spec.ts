@@ -1,6 +1,6 @@
 import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
-import { NextcloudFilesPage, NextcloudLoginPage } from '../../../pageobjects/nextcloud';
+import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
 import {
   ensureAmpfWebDavAccess,
   waitForAmpfFolderVisibleToUser,
@@ -9,6 +9,7 @@ import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
   ensureUserIsNotProjectMember,
+  isProjectNextcloudStorageLinked,
 } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
@@ -16,6 +17,8 @@ import {
   ampProjectFolder,
   ensureAmpfStorageSynced,
   ensureSecondaryIntegrationUserProvisioned,
+  loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
 
@@ -33,13 +36,16 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
     squashTestCase(2262, { stepCount: 5 }),
     async ({ page }) => {
       const bob = secondaryIntegrationUser();
-      const ncLogin = new NextcloudLoginPage(page);
       const filesPage = new NextcloudFilesPage(page);
 
       logInfo('TC-2262', 'Setup: provision %s and ensure not a Demo member', bob.username);
       try {
         await ensureSecondaryIntegrationUserProvisioned(page);
-        await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
+        if (!(await isProjectNextcloudStorageLinked(DEMO_PROJECT))) {
+          await loginOpenProjectAsStorageAdmin(page);
+          await ensureProjectHasNextcloudStorage(DEMO_PROJECT, page);
+          await page.context().clearCookies();
+        }
         await ensureUserIsNotProjectMember(bob.username, DEMO_PROJECT);
         if (bob.email) {
           await ensureUserIsNotProjectMember(bob.email, DEMO_PROJECT).catch(() => undefined);
@@ -72,15 +78,13 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
           await ensureAmpfWebDavAccess(bob, { projectFolder: ampProjectFolder });
           await waitForAmpfFolderVisibleToUser(bob, {
             projectFolder: ampProjectFolder,
-            timeoutMs: 120_000,
           });
         },
       );
 
       await test.step('Log in to Nextcloud as Bob and navigate to Files app', async () => {
         logInfo('TC-2262', 'Step 4: Logging into Nextcloud as %s', bob.username);
-        await page.context().clearCookies();
-        await ncLogin.login(bob.username, bob.password, {
+        await loginNextcloudAsSecondaryUser(page, {
           redirectPath: '/index.php/apps/files/files',
         });
         await filesPage.waitForReady();

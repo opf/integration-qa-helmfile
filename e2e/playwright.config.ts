@@ -43,7 +43,8 @@ export default defineConfig({
   testDir: './tests',
   forbidOnly: !!process.env.CI,
   workers: Number.isNaN(workersFromEnv) ? 1 : workersFromEnv,
-  retries: 0,
+  // CI: one retry classifies intermittent PullPreview flakes without doubling wall time.
+  retries: process.env.CI ? 1 : 0,
   globalSetup: require.resolve('./global-setup'),
   reporter: [
     ['list'],
@@ -69,6 +70,13 @@ export default defineConfig({
   },
   projects: [
     {
+      name: 'auth-setup',
+      use: { ...devices['Desktop Chrome'], screen: undefined },
+      fullyParallel: false,
+      workers: 1,
+      testMatch: /auth\.setup\.ts/,
+    },
+    {
       name: 'keycloak-tests',
       // Playwright 1.64 forwards device `screen`; keep pre-1.64 window.screen / media-query behavior.
       use: { ...devices['Desktop Chrome'], screen: undefined },
@@ -85,11 +93,17 @@ export default defineConfig({
     },
     {
       name: 'op-integration-tests',
+      dependencies: ['auth-setup'],
       use: { ...devices['Desktop Chrome'], screen: undefined },
       fullyParallel: false,
       workers: 1,
       testMatch: '**/*.spec.ts',
-      testIgnore: ['**/kc-integration.spec.ts', '**/nc-integration.spec.ts', '**/mcp/**/*.spec.ts'],
+      testIgnore: [
+        '**/kc-integration.spec.ts',
+        '**/nc-integration.spec.ts',
+        '**/mcp/**/*.spec.ts',
+        '**/auth.setup.ts',
+      ],
     },
     {
       name: 'mcp-tests',
