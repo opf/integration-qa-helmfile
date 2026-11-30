@@ -117,7 +117,7 @@ try {
   - Setup method and environment name.
   - Any additional test-level configuration.
 - **Setup method (`testConfig.setupMethod`)** — used to mutually gate auth-mode suites:
-  - Resolution order: `SETUP_METHOD` env → `--setupMethod` CLI → `environments/override.yaml` → `test-results/e2e-env.json` → default `sso-external`. Override beats a stale e2e-env from a prior run.
+  - Resolution order: `SETUP_METHOD` env → `--setupMethod` CLI → `environments/override.yaml` → `test-results/e2e-env.json` → default `oauth2` (same as `environments/default/config.yaml`). Override beats a stale e2e-env from a prior run.
   - Helm `integration.setupMethod` in override configures the **cluster**; Playwright must resolve the same value (via env or override.yaml) or tests skip incorrectly.
   - `@oauth2` specs use `oauth2Tags` + `skipUnlessSetupMethod('oauth2')` — run only on oauth2 stacks.
   - `@sso-external` specs use `ssoExternalTags` + `skipUnlessSetupMethod('sso-external')` — run only on Keycloak SSO stacks.
@@ -126,7 +126,7 @@ try {
   - Guard `beforeAll` / `afterAll` with `isSetupMethod(...)` so skipped suites do not run API cleanup hooks.
   - Pure Keycloak-only or Oliver-connect/disconnect-only flows stay single-mode (`oauth2Tags` or `ssoExternalTags`). Shared product flows (enable/marketplace/upgrade, project storages, file linking, NC admin/personal settings, header link, unified search, dashboard widget, Text/Talk smart picker) are dual-mode.
   - Match Playwright to the **currently deployed** stack (`environments/override.yaml` / `SETUP_METHOD`). Do not redeploy just to flip auth mode when the suite under test is dual-mode.
-  - Local example: with `setupMethod: 'oauth2'` in override.yaml, `E2E_ENV=local ./run-tests.sh --no-open-report --project=op-integration-tests` runs `@oauth2` and skips `@sso-external` without exporting `SETUP_METHOD`.
+  - Local example: with no `SETUP_METHOD` and no `setupMethod` in override (or `setupMethod: 'oauth2'`), `E2E_ENV=local ./run-tests.sh --no-open-report --project=op-integration-tests` runs `@oauth2` and skips `@sso-external`. For Keycloak SSO stacks set `setupMethod: 'sso-external'` in override (or `SETUP_METHOD=sso-external`).
 - `global-setup.ts`:
   - Optionally waits for Kubernetes `setup-job` completion when `SETUP_JOB_CHECK=true` (uses `utils/pod-waiter.ts`).
   - Runs `detectAllVersions()` from `utils/version-detect.ts` to populate version-related env vars (OpenProject, Nextcloud, Keycloak, etc.) if not already set.

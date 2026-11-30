@@ -75,7 +75,7 @@ function readSetupMethodFromOverrideYaml(): SetupMethod | undefined {
 /**
  * Resolve auth setup method for gating @oauth2 / @sso-external tests.
  * Priority: SETUP_METHOD env → --setupMethod → environments/override.yaml →
- * e2e-env.json (same-run worker handoff) → sso-external.
+ * e2e-env.json (same-run worker handoff) → oauth2 (matches environments/default/config.yaml).
  * Override beats stale e2e-env from a previous run with a different SETUP_METHOD.
  */
 export function resolveSetupMethod(fromE2eEnv?: string): SetupMethod {
@@ -89,7 +89,7 @@ export function resolveSetupMethod(fromE2eEnv?: string): SetupMethod {
       return candidate;
     }
   }
-  return 'sso-external';
+  return 'oauth2';
 }
 
 const E2E_ENV_FILE = path.resolve(path.dirname(__dirname), 'test-results', 'e2e-env.json');
