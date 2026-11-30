@@ -32,7 +32,7 @@ spec:
       initContainers:
       {{- if $mcp.enabled }}
         - name: mcp-setup
-          image: "docker.io/openproject/openproject:{{ .Values.openproject.dockerTag | default "17" }}"
+          image: "docker.io/openproject/openproject:{{ .Values.openproject.dockerTag | default "18.0-rc-slim" }}"
           imagePullPolicy: IfNotPresent
           {{- if $opFromSource }}
           # emptyDir hides image /app (WORKDIR); run from the built source like seeder/web.
@@ -108,7 +108,7 @@ spec:
       {{- end }}
       {{- if .Values.xwiki.enabled }}
         - name: xwiki-oauth-setup
-          image: "docker.io/openproject/openproject:{{ .Values.openproject.dockerTag | default "17" }}"
+          image: "docker.io/openproject/openproject:{{ .Values.openproject.dockerTag | default "18.0-rc-slim" }}"
           imagePullPolicy: IfNotPresent
           {{- if $opFromSource }}
           workingDir: {{ .Values.openproject.customSourceMountPath | quote }}

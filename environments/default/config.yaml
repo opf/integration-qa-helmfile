@@ -41,7 +41,7 @@ openproject:
   # Pod container image tag                           #
   # Examples: 16.2, dev                               #
   #####################################################
-  version: '17'
+  version: '18.0-rc-slim'
   ############################################
   # Git branch to use as the source          #
   # Example: dev                             #
@@ -93,7 +93,7 @@ nextcloud:
   # Pod container image tag                  #
   # Examples: 30, 31                         #
   ############################################
-  version: '34'
+  version: '35'
   ############################################
   # Git branch to use as the source          #
   # Example: master, stable30                #
@@ -112,7 +112,7 @@ nextcloud:
     # NOTE: 'version' will be ignored if 'gitBranch' is set
     ############################################################################
     - name: 'integration_openproject'
-      version: ''
+      version: '3.3.0'
       gitBranch: ''
     - name: 'oidc'
       version: ''

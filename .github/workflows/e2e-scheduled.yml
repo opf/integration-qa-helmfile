@@ -6,12 +6,13 @@ run-name: >-
   ${{
     github.event_name == 'schedule'
       && 'E2E Scheduled · redispatch'
-      || 'E2E Scheduled · OP dev + NC 34 (SSO + OAuth2 parallel)'
+      || 'E2E Scheduled · OP 18.0-rc + NC 35 (SSO + OAuth2 parallel)'
   }}
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    # shortcut: UTC-only cron, revisit if strict year-round 4am Berlin is required
+    - cron: "0 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -82,8 +83,8 @@ jobs:
   # SSO and OAuth2 run in parallel on separate Hetzner previews (2x peak cost, ~half wall-clock).
   # Suites are isolated by preview_label, DNS hosts, and --grep @setup_method.
   # Gated to workflow_dispatch: schedule is redispatch-only (see job above).
-  dev_nc34:
-    name: "OP dev + NC 34 (sso-external)"
+  op18rc_nc35:
+    name: "OP 18.0-rc + NC 35 (sso-external)"
     needs: [cleanup_stale]
     if: >-
       always() &&
@@ -92,16 +93,16 @@ jobs:
     uses: ./.github/workflows/e2e-deploy-test.yml
     secrets: inherit
     with:
-      openproject_version: dev-slim
-      nextcloud_version: "34"
-      integration_openproject_version: "3.1.1"
+      openproject_version: 18.0-rc-slim
+      nextcloud_version: "35"
+      integration_openproject_version: "3.3.0"
       setup_method: sso-external
-      squash_iteration_id: "7"
-      preview_label: sched-dev-nc34
-      run_label: "OP dev + NC 34 (sso-external)"
+      squash_iteration_id: "17"
+      preview_label: sched-op18rc-nc35
+      run_label: "OP 18.0-rc + NC 35 (sso-external)"
 
-  dev_nc34_oauth2:
-    name: "OP dev + NC 34 (oauth2)"
+  op18rc_nc35_oauth2:
+    name: "OP 18.0-rc + NC 35 (oauth2)"
     needs: [cleanup_stale]
     if: >-
       always() &&
@@ -110,10 +111,10 @@ jobs:
     uses: ./.github/workflows/e2e-deploy-test.yml
     secrets: inherit
     with:
-      openproject_version: dev-slim
-      nextcloud_version: "34"
-      integration_openproject_version: "3.1.1"
+      openproject_version: 18.0-rc-slim
+      nextcloud_version: "35"
+      integration_openproject_version: "3.3.0"
       setup_method: oauth2
-      squash_iteration_id: "7"
-      preview_label: sched-dev-nc34-oauth2
-      run_label: "OP dev + NC 34 (oauth2)"
+      squash_iteration_id: "18"
+      preview_label: sched-op18rc-nc35-oauth2
+      run_label: "OP 18.0-rc + NC 35 (oauth2)"

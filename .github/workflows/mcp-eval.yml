@@ -1,6 +1,6 @@
 name: MCP-eval
 run-name: >-
-  MCP-eval · ${{ github.event.inputs.setupMethod }} · ${{ github.event.inputs.llm_provider }} · ${{ github.event.inputs.llm_model }} · op ${{ github.event.inputs.openproject_version != '' && github.event.inputs.openproject_version || '17' }}
+  MCP-eval · ${{ github.event.inputs.setupMethod }} · ${{ github.event.inputs.llm_provider }} · ${{ github.event.inputs.llm_model }} · op ${{ github.event.inputs.openproject_version != '' && github.event.inputs.openproject_version || '18.0-rc-slim' }}
 
 defaults:
   run:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       openproject_version:
-        description: "OpenProject image tag (empty = 17)"
+        description: "OpenProject image tag (empty = 18.0-rc-slim)"
         required: false
         type: string
       setupMethod:
