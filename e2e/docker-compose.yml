@@ -17,6 +17,11 @@ services:
       - SETUP_JOB_CHECK=${SETUP_JOB_CHECK:-}
       - SKIP_SETUP_JOB_CHECK=${SKIP_SETUP_JOB_CHECK:-}
       - KUBERNETES_NAMESPACE=${KUBERNETES_NAMESPACE:-}
+      - KUBECONFIG=${KUBECONFIG:-/tmp/kube/config}
+      - E2E_CLUSTER_SSH_HOST=${E2E_CLUSTER_SSH_HOST:-}
+      - E2E_CLUSTER_SSH_USER=${E2E_CLUSTER_SSH_USER:-}
+      - E2E_CLUSTER_SSH_KEY_FILE=${E2E_CLUSTER_SSH_KEY_FILE:-}
+      - E2E_CLUSTER_SSH_CERT_FILE=${E2E_CLUSTER_SSH_CERT_FILE:-}
       - OPENPROJECT_HOST=${OPENPROJECT_HOST:-}
       - OPENPROJECT_URL=${OPENPROJECT_URL:-}
       - NEXTCLOUD_HOST=${NEXTCLOUD_HOST:-}
@@ -53,7 +58,8 @@ services:
       - XWIKI_HOST=${XWIKI_HOST:-}
       - GITLAB_HOST=${GITLAB_HOST:-}
     extra_hosts:
-      # Resolve *.test to Docker host for local Helm / k3d
+      # Resolve *.test / kube API to Docker host for local Helm / k3d
+      - "host.docker.internal:host-gateway"
       - "openproject.test:host-gateway"
       - "nextcloud.test:host-gateway"
       - "keycloak.test:host-gateway"

@@ -56,13 +56,36 @@ if [ -n "${ca_cert_path}" ]; then
   export NODE_EXTRA_CA_CERTS=/app/opnc-root-ca.crt
 fi
 
+# Mount host kubeconfig so TC-2258 can kubectl→rails inside Docker (local k3d).
+# Rewrite loopback API server to host-gateway; clean up the temp copy after the run.
+kube_mount_tmp=""
+if [ "${E2E_ENV:-local}" = "local" ]; then
+  host_kube="${KUBECONFIG:-${HOME}/.kube/config}"
+  if [ -f "${host_kube}" ]; then
+    kube_mount_tmp="$(mktemp)"
+    # shellcheck disable=SC2016
+    sed -E \
+      -e 's#https://127\.0\.0\.1:#https://host.docker.internal:#g' \
+      -e 's#https://0\.0\.0\.0:#https://host.docker.internal:#g' \
+      -e 's#https://localhost:#https://host.docker.internal:#g' \
+      "${host_kube}" >"${kube_mount_tmp}"
+    EXTRA_MOUNTS+=(--volume "${kube_mount_tmp}:/tmp/kube/config:ro")
+    export KUBECONFIG=/tmp/kube/config
+  fi
+fi
+
 run_cmd=(docker compose run --rm $BUILD_FLAG e2e)
 if [ ${#EXTRA_MOUNTS[@]} -gt 0 ]; then
   run_cmd=(docker compose run --rm "${EXTRA_MOUNTS[@]}" $BUILD_FLAG e2e)
 fi
 [ ${#PLAYWRIGHT_ARGS[@]} -gt 0 ] && run_cmd+=("${PLAYWRIGHT_ARGS[@]}")
+set +e
 "${run_cmd[@]}"
 exitcode=$?
+set -e
+if [ -n "${kube_mount_tmp}" ]; then
+  rm -f "${kube_mount_tmp}"
+fi
 if [ -n "${OPEN_REPORT:-}" ]; then
   latest_report="$(ls -td playwright-report/run-*/report/index.html 2>/dev/null | head -1)"
   if [ -n "$latest_report" ]; then

@@ -8,7 +8,7 @@ import {
 import { OLIVER_OAUTH_USER } from '../../../utils/test-users';
 import {
   expireOpenProjectStorageAccessTokens,
-  isKubectlAvailable,
+  isClusterExecAvailable,
 } from '../../../utils/openproject-oauth-tokens';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
@@ -33,10 +33,16 @@ test.describe('OAuth Access Token Silent Refresh', oauth2Tags, () => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       let homePage: OpenProjectHomePage;
 
-      if (!(await isKubectlAvailable())) {
+      if (!(await isClusterExecAvailable())) {
+        // CI must not look green via silent skip; local Docker without kube/SSH may skip.
+        if (process.env.CI) {
+          throw new Error(
+            'TC-2258 requires cluster exec (kubectl or E2E_CLUSTER_SSH_*); refusing silent skip on CI',
+          );
+        }
         test.skip(
           true,
-          'kubectl unavailable — expire access token requires cluster rails runner',
+          'cluster exec unavailable — expire access token requires kubectl or E2E_CLUSTER_SSH_*',
         );
       }
 

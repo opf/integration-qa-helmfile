@@ -27,43 +27,97 @@ export async function isKubectlAvailable(): Promise<boolean> {
   return kubectlAvailableCache;
 }
 
+/** Local kubectl, or CI/Docker SSH into the preview host (`E2E_CLUSTER_SSH_*`). */
+export function isClusterSshConfigured(): boolean {
+  return Boolean(
+    process.env.E2E_CLUSTER_SSH_HOST?.trim() &&
+      process.env.E2E_CLUSTER_SSH_KEY_FILE?.trim(),
+  );
+}
+
+export async function isClusterExecAvailable(): Promise<boolean> {
+  if (isClusterSshConfigured()) {
+    return true;
+  }
+  return isKubectlAvailable();
+}
+
 function isKubectlMissingError(error: unknown): boolean {
   const err = error as { code?: string; message?: string };
   return (
     err?.code === 'ENOENT' ||
     /spawn kubectl ENOENT/i.test(err?.message ?? '') ||
-    /kubectl.*not found/i.test(err?.message ?? '')
+    /kubectl.*not found/i.test(err?.message ?? '') ||
+    /spawn ssh ENOENT/i.test(err?.message ?? '')
   );
+}
+
+/** Build argv for local kubectl or `ssh … kubectl` (exported for assert self-check). */
+export function buildRailsRunnerArgv(
+  ruby: string,
+  options: { namespace?: string } = {},
+): { command: string; args: string[] } {
+  const namespace =
+    options.namespace ?? process.env.KUBERNETES_NAMESPACE ?? DEFAULT_NAMESPACE;
+  const kubectlArgs = [
+    '-n',
+    namespace,
+    'exec',
+    'deploy/openproject-web',
+    '-c',
+    'openproject',
+    '--',
+    'bundle',
+    'exec',
+    'rails',
+    'runner',
+    ruby,
+  ];
+
+  const sshHost = process.env.E2E_CLUSTER_SSH_HOST?.trim();
+  const sshKey = process.env.E2E_CLUSTER_SSH_KEY_FILE?.trim();
+  if (sshHost && sshKey) {
+    const sshUser = process.env.E2E_CLUSTER_SSH_USER?.trim() || 'root';
+    const sshCert = process.env.E2E_CLUSTER_SSH_CERT_FILE?.trim();
+    const args = [
+      '-i',
+      sshKey,
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      'StrictHostKeyChecking=no',
+      '-o',
+      'UserKnownHostsFile=/dev/null',
+    ];
+    if (sshCert) {
+      args.push('-o', `CertificateFile=${sshCert}`);
+    }
+    // Remote argv after host must stay a single remote command string for OpenSSH.
+    args.push(`${sshUser}@${sshHost}`, `kubectl ${kubectlArgs.map(shellSingleQuote).join(' ')}`);
+    return { command: 'ssh', args };
+  }
+
+  return { command: 'kubectl', args: kubectlArgs };
+}
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 async function railsRunner(
   ruby: string,
   options: { namespace?: string } = {},
 ): Promise<string> {
-  if (!(await isKubectlAvailable())) {
+  const { command, args } = buildRailsRunnerArgv(ruby, options);
+  if (command === 'kubectl' && !(await isKubectlAvailable())) {
     const missing = new Error('spawn kubectl ENOENT') as Error & { code: string };
     missing.code = 'ENOENT';
     throw missing;
   }
-  const namespace = options.namespace ?? DEFAULT_NAMESPACE;
-  const { stdout, stderr } = await execFileAsync(
-    'kubectl',
-    [
-      '-n',
-      namespace,
-      'exec',
-      'deploy/openproject-web',
-      '-c',
-      'openproject',
-      '--',
-      'bundle',
-      'exec',
-      'rails',
-      'runner',
-      ruby,
-    ],
-    { timeout: 120_000, maxBuffer: 2 * 1024 * 1024 },
-  );
+  const { stdout, stderr } = await execFileAsync(command, args, {
+    timeout: 120_000,
+    maxBuffer: 2 * 1024 * 1024,
+  });
   if (stderr?.trim()) {
     logWarn('rails runner stderr: %s', stderr.trim().slice(0, 400));
   }
@@ -72,7 +126,7 @@ async function railsRunner(
 
 /**
  * Expire OpenProject→Nextcloud storage access tokens for a user while keeping refresh_token.
- * Uses kubectl + rails runner (requires cluster access; not available inside Docker E2E).
+ * Uses kubectl rails runner locally, or SSH→kubectl when `E2E_CLUSTER_SSH_*` is set (CI).
  *
  * Silent refresh relies on expires_in + created_at: access is treated expired when
  * created_at + expires_in is in the past.
