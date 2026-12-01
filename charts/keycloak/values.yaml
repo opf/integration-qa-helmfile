@@ -5,10 +5,10 @@ image:
   tag: "26.2.5"
   pullPolicy: IfNotPresent
 
-# curl-capable image for realm bootstrap (official Keycloak has no curl).
+# curl+jq for realm bootstrap (official Keycloak has neither; jq builds secret JSON).
 setupImage:
-  repository: curlimages/curl
-  tag: "8.12.1"
+  repository: ddev/ddev-utilities
+  tag: "latest"
   pullPolicy: IfNotPresent
 
 auth:

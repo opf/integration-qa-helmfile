@@ -4,6 +4,7 @@
 # Creates realm/users/clients if missing, then always resets passwords and client secrets
 # from env so secret rotation works without wiping kc-postgresql.
 # Invoked as /bin/sh (setup image); keep POSIX — no bash arrays.
+# Passwords/secrets enter JSON only via jq --arg (setup image must provide jq).
 
 set -eu
 
@@ -11,6 +12,11 @@ set -eu
 : "${KC_BOOTSTRAP_ADMIN_USERNAME:?KC_BOOTSTRAP_ADMIN_USERNAME is required}"
 : "${KC_BOOTSTRAP_ADMIN_PASSWORD:?KC_BOOTSTRAP_ADMIN_PASSWORD is required}"
 : "${KC_REALM_USER_PASSWORD:?KC_REALM_USER_PASSWORD is required}"
+
+command -v jq >/dev/null 2>&1 || {
+  echo "jq is required to build Keycloak JSON (passwords/secrets)" >&2
+  exit 1
+}
 
 KEYCLOAK_URL="http://127.0.0.1:8080"
 echo "Waiting for Keycloak at ${KEYCLOAK_URL}..."
@@ -26,7 +32,7 @@ ADMIN_TOKEN="$(
     -d "username=${KC_BOOTSTRAP_ADMIN_USERNAME}" \
     -d "password=${KC_BOOTSTRAP_ADMIN_PASSWORD}" \
     -d "grant_type=password" \
-    -d "client_id=admin-cli" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'
+    -d "client_id=admin-cli" | jq -r '.access_token // empty'
 )"
 if [ -z "${ADMIN_TOKEN}" ]; then
   echo "Failed to obtain admin token (rotating PULLPREVIEW_ADMIN_PASSWORD requires wiping kc-postgresql PVC)" >&2
@@ -39,105 +45,101 @@ echo "Creating realm '${KC_REALM_NAME}'..."
 curl -sf -X POST "${KEYCLOAK_URL}/admin/realms" \
   -H "${AUTH_H}" \
   -H "Content-Type: application/json" \
-  -d "{
-    \"realm\": \"${KC_REALM_NAME}\",
-    \"enabled\": true,
-    \"registrationEmailAsUsername\": false,
-    \"loginWithEmailAllowed\": true,
-    \"duplicateEmailsAllowed\": false,
-    \"resetPasswordAllowed\": true,
-    \"editUsernameAllowed\": true,
-    \"bruteForceProtected\": true
-}" || echo "Realm may already exist (continuing)"
+  -d "$(jq -n --arg realm "${KC_REALM_NAME}" '{
+    realm: $realm,
+    enabled: true,
+    registrationEmailAsUsername: false,
+    loginWithEmailAllowed: true,
+    duplicateEmailsAllowed: false,
+    resetPasswordAllowed: true,
+    editUsernameAllowed: true,
+    bruteForceProtected: true
+  }')" || echo "Realm may already exist (continuing)"
 
 # Existing DBs may still have email-as-username; E2E logs in as alice/brian.
-realm_body="$(curl -sf "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}" -H "${AUTH_H}" | tr -d '\n')"
-realm_body="$(printf '%s' "${realm_body}" \
-  | sed 's/"registrationEmailAsUsername":true/"registrationEmailAsUsername":false/')"
+realm_body="$(
+  curl -sf "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}" -H "${AUTH_H}" \
+    | jq '.registrationEmailAsUsername = false'
+)"
 curl -sf -X PUT "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}" \
   -H "${AUTH_H}" \
   -H "Content-Type: application/json" \
   -d "${realm_body}"
 echo "Ensured registrationEmailAsUsername=false"
 
-COMMON_USER_ATTRIBUTES='
-"emailVerified": true,
-"enabled": true,
-"credentials": [
-    {
-        "type": "password",
-        "value": "'"${KC_REALM_USER_PASSWORD}"'",
-        "temporary": false
-    }
-]'
+# First id from a Keycloak list/object response.
+json_first_id() {
+  jq -r 'if type == "array" then (.[0].id // empty) else (.id // empty) end'
+}
+
+create_realm_user() {
+  username="$1"
+  first_name="$2"
+  last_name="$3"
+  email="$4"
+  body="$(
+    jq -n \
+      --arg username "${username}" \
+      --arg firstName "${first_name}" \
+      --arg lastName "${last_name}" \
+      --arg email "${email}" \
+      --arg password "${KC_REALM_USER_PASSWORD}" \
+      '{
+        username: $username,
+        firstName: $firstName,
+        lastName: $lastName,
+        email: $email,
+        emailVerified: true,
+        enabled: true,
+        credentials: [{type: "password", value: $password, temporary: false}]
+      }'
+  )"
+  curl -sf -X POST "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/users" \
+    -H "${AUTH_H}" \
+    -H "Content-Type: application/json" \
+    -d "${body}" || echo "User ${username} may already exist"
+}
 
 echo "Creating users..."
-curl -sf -X POST "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/users" \
-  -H "${AUTH_H}" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"username\": \"alice\",
-    \"firstName\": \"Alice\",
-    \"lastName\": \"Hansen\",
-    \"email\": \"alice@example.com\",
-    ${COMMON_USER_ATTRIBUTES}
-}" || echo "User alice may already exist"
-
-curl -sf -X POST "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/users" \
-  -H "${AUTH_H}" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"username\": \"brian\",
-    \"firstName\": \"Brian\",
-    \"lastName\": \"Murphy\",
-    \"email\": \"brian@example.com\",
-    ${COMMON_USER_ATTRIBUTES}
-}" || echo "User brian may already exist"
-
-# First "id":"..." only (greedy .* would take a nested/last id and 404 on PUT).
-json_first_id() {
-  tr -d '\n' | sed 's/"id":"/\n/' | sed -n '2s/\([^"]*\)".*/\1/p'
-}
-
-# Split a JSON array of objects on "},{" so name filters stay object-local.
-json_objects() {
-  tr -d '\n' | sed 's/^\[//;s/\]$//;s/},{/}\n{/g'
-}
+create_realm_user alice Alice Hansen alice@example.com
+create_realm_user brian Brian Murphy brian@example.com
 
 resolve_scope_uuid() {
   scope_name="$1"
   curl -sf "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/client-scopes" \
     -H "${AUTH_H}" \
-    | json_objects \
-    | grep "\"name\":\"${scope_name}\"" \
-    | json_first_id
+    | jq -r --arg n "${scope_name}" '.[] | select(.name == $n) | .id' | head -n 1
 }
 
 # Create-or-find a client scope with an audience mapper for audience_client_id.
 ensure_client_scope() {
   scope_name="$1"
   audience_client_id="$2"
+  body="$(
+    jq -n \
+      --arg name "${scope_name}" \
+      --arg audience "${audience_client_id}" \
+      '{
+        name: $name,
+        protocol: "openid-connect",
+        attributes: {"include.in.token.scope": "true"},
+        protocolMappers: [{
+          name: ($audience + "_aud_mapper"),
+          protocol: "openid-connect",
+          protocolMapper: "oidc-audience-mapper",
+          config: {
+            "included.client.audience": $audience,
+            "access.token.claim": "true"
+          }
+        }]
+      }'
+  )"
   code="$(
     curl -sS -o /tmp/kc-scope-create.out -w '%{http_code}' -X POST \
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/client-scopes" \
       -H "${AUTH_H}" \
       -H "Content-Type: application/json" \
-      -d "{
-        \"name\": \"${scope_name}\",
-        \"protocol\": \"openid-connect\",
-        \"attributes\": {\"include.in.token.scope\": \"true\"},
-        \"protocolMappers\": [
-          {
-            \"name\": \"${audience_client_id}_aud_mapper\",
-            \"protocol\": \"openid-connect\",
-            \"protocolMapper\": \"oidc-audience-mapper\",
-            \"config\": {
-              \"included.client.audience\": \"${audience_client_id}\",
-              \"access.token.claim\": \"true\"
-            }
-          }
-        ]
-      }"
+      -d "${body}"
   )"
   if [ "${code}" != "201" ] && [ "${code}" != "409" ]; then
     echo "Failed to create client scope '${scope_name}' (HTTP ${code}): $(cat /tmp/kc-scope-create.out)" >&2
@@ -173,7 +175,7 @@ add_default_scope_to_client() {
   if curl -sf \
     "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}/default-client-scopes" \
     -H "${AUTH_H}" \
-    | grep -q "\"id\":\"${scope_uuid}\""; then
+    | jq -e --arg id "${scope_uuid}" 'map(.id) | index($id) != null' >/dev/null; then
     echo "Default scope already on ${label}"
     return 0
   fi
@@ -218,23 +220,25 @@ reset_user_password() {
     "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/users/${user_id}" \
     -H "${AUTH_H}" \
     -H "Content-Type: application/json" \
-    -d "{
-      \"username\": \"${username}\",
-      \"email\": \"${email}\",
-      \"firstName\": \"${first_name}\",
-      \"lastName\": \"${last_name}\",
-      \"emailVerified\": true,
-      \"enabled\": true
-    }"
+    -d "$(jq -n \
+      --arg username "${username}" \
+      --arg email "${email}" \
+      --arg firstName "${first_name}" \
+      --arg lastName "${last_name}" \
+      '{
+        username: $username,
+        email: $email,
+        firstName: $firstName,
+        lastName: $lastName,
+        emailVerified: true,
+        enabled: true
+      }')"
   curl -sf -X PUT \
     "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/users/${user_id}/reset-password" \
     -H "${AUTH_H}" \
     -H "Content-Type: application/json" \
-    -d "{
-      \"type\": \"password\",
-      \"value\": \"${KC_REALM_USER_PASSWORD}\",
-      \"temporary\": false
-    }"
+    -d "$(jq -n --arg password "${KC_REALM_USER_PASSWORD}" \
+      '{type: "password", value: $password, temporary: false}')"
   echo "Reset password for ${username}"
 }
 
@@ -242,62 +246,53 @@ echo "Syncing realm user passwords from env..."
 reset_user_password alice alice@example.com Alice Hansen
 reset_user_password brian brian@example.com Brian Murphy
 
-echo "Creating clients..."
-curl -sf -X POST "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients" \
-  -H "${AUTH_H}" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"protocol\": \"openid-connect\",
-    \"clientId\": \"${KC_NEXTCLOUD_CLIENT_ID}\",
-    \"name\": \"Nextcloud client\",
-    \"description\": \"Client for Nextcloud\",
-    \"enabled\": true,
-    \"publicClient\": false,
-    \"clientAuthenticatorType\": \"client-secret\",
-    \"secret\": \"${KC_NEXTCLOUD_CLIENT_SECRET}\",
-    \"redirectUris\": [
-        \"https://${KC_NEXTCLOUD_CLIENT_HOST}/*\"
-    ],
-    \"webOrigins\": [
-        \"https://${KC_NEXTCLOUD_CLIENT_HOST}\"
-    ],
-    \"standardFlowEnabled\": true,
-    \"directAccessGrantsEnabled\": true,
-    \"serviceAccountsEnabled\": true,
-    \"attributes\": {
-        \"oauth2.device.authorization.grant.enabled\": \"true\",
-        \"standard.token.exchange.enabled\": \"true\",
-        \"standard.token.exchange.enableRefreshRequestedTokenType\": \"SAME_SESSION\"
-    }
-}" || echo "Nextcloud client may already exist"
+create_oidc_client() {
+  client_id="$1"
+  name="$2"
+  description="$3"
+  secret="$4"
+  host="$5"
+  body="$(
+    jq -n \
+      --arg clientId "${client_id}" \
+      --arg name "${name}" \
+      --arg description "${description}" \
+      --arg secret "${secret}" \
+      --arg host "${host}" \
+      '{
+        protocol: "openid-connect",
+        clientId: $clientId,
+        name: $name,
+        description: $description,
+        enabled: true,
+        publicClient: false,
+        clientAuthenticatorType: "client-secret",
+        secret: $secret,
+        redirectUris: ["https://" + $host + "/*"],
+        webOrigins: ["https://" + $host],
+        standardFlowEnabled: true,
+        directAccessGrantsEnabled: true,
+        serviceAccountsEnabled: true,
+        attributes: {
+          "oauth2.device.authorization.grant.enabled": "true",
+          "standard.token.exchange.enabled": "true",
+          "standard.token.exchange.enableRefreshRequestedTokenType": "SAME_SESSION"
+        }
+      }'
+  )"
+  curl -sf -X POST "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients" \
+    -H "${AUTH_H}" \
+    -H "Content-Type: application/json" \
+    -d "${body}" || echo "${name} may already exist"
+}
 
-curl -sf -X POST "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients" \
-  -H "${AUTH_H}" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"protocol\": \"openid-connect\",
-    \"clientId\": \"${KC_OPENPROJECT_CLIENT_ID}\",
-    \"name\": \"OpenProject client\",
-    \"description\": \"Client for OpenProject\",
-    \"enabled\": true,
-    \"publicClient\": false,
-    \"clientAuthenticatorType\": \"client-secret\",
-    \"secret\": \"${KC_OPENPROJECT_CLIENT_SECRET}\",
-    \"redirectUris\": [
-        \"https://${KC_OPENPROJECT_CLIENT_HOST}/*\"
-    ],
-    \"webOrigins\": [
-        \"https://${KC_OPENPROJECT_CLIENT_HOST}\"
-    ],
-    \"standardFlowEnabled\": true,
-    \"directAccessGrantsEnabled\": true,
-    \"serviceAccountsEnabled\": true,
-    \"attributes\": {
-        \"oauth2.device.authorization.grant.enabled\": \"true\",
-        \"standard.token.exchange.enabled\": \"true\",
-        \"standard.token.exchange.enableRefreshRequestedTokenType\": \"SAME_SESSION\"
-    }
-}" || echo "OpenProject client may already exist"
+echo "Creating clients..."
+create_oidc_client \
+  "${KC_NEXTCLOUD_CLIENT_ID}" "Nextcloud client" "Client for Nextcloud" \
+  "${KC_NEXTCLOUD_CLIENT_SECRET}" "${KC_NEXTCLOUD_CLIENT_HOST}"
+create_oidc_client \
+  "${KC_OPENPROJECT_CLIENT_ID}" "OpenProject client" "Client for OpenProject" \
+  "${KC_OPENPROJECT_CLIENT_SECRET}" "${KC_OPENPROJECT_CLIENT_HOST}"
 
 resolve_client_uuid() {
   client_id="$1"
@@ -314,13 +309,9 @@ set_client_secret() {
   body="$(
     curl -sf \
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \
-      -H "${AUTH_H}" | tr -d '\n'
+      -H "${AUTH_H}" \
+      | jq --arg secret "${secret}" '.secret = $secret'
   )"
-  # Drop any existing secret field (string or null), then inject desired value.
-  body="$(printf '%s' "${body}" \
-    | sed -e 's/,"secret":"[^"]*"//g' -e 's/"secret":"[^"]*",//g' \
-          -e 's/,"secret":null//g' -e 's/"secret":null,//g')"
-  body="$(printf '%s' "${body}" | sed "s/}$/,\"secret\":\"${secret}\"}/")"
   code="$(
     curl -sS -o /tmp/kc-client-put.out -w '%{http_code}' -X PUT \
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \
@@ -336,25 +327,15 @@ set_client_secret() {
 }
 
 # Inject TE attrs into a client JSON body. Keep in sync with keycloak-te.test.sh.
-# Empty attributes:{} must not leave a trailing comma (illegal JSON).
 inject_standard_token_exchange_attrs() {
   body="$1"
-  case "${body}" in
-    *"\"standard.token.exchange.enabled\""*)
-      printf '%s' "${body}"
-      return 0
-      ;;
-  esac
-  case "${body}" in
-    *"\"attributes\":{}"*)
-      printf '%s' "${body}" | sed \
-        's/"attributes":{}/"attributes":{"standard.token.exchange.enabled":"true","standard.token.exchange.enableRefreshRequestedTokenType":"SAME_SESSION"}/'
-      ;;
-    *)
-      printf '%s' "${body}" | sed \
-        's/"attributes":{/"attributes":{"standard.token.exchange.enabled":"true","standard.token.exchange.enableRefreshRequestedTokenType":"SAME_SESSION",/'
-      ;;
-  esac
+  printf '%s' "${body}" | jq -c '
+    if (.attributes // {})["standard.token.exchange.enabled"] then .
+    else .attributes = ((.attributes // {}) + {
+      "standard.token.exchange.enabled": "true",
+      "standard.token.exchange.enableRefreshRequestedTokenType": "SAME_SESSION"
+    })
+    end'
 }
 
 # Idempotent for clients created before TE attrs were in the POST body.
@@ -364,13 +345,13 @@ ensure_standard_token_exchange() {
   body="$(
     curl -sf \
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \
-      -H "${AUTH_H}" | tr -d '\n'
+      -H "${AUTH_H}"
   )"
-  new_body="$(inject_standard_token_exchange_attrs "${body}")"
-  if [ "${new_body}" = "${body}" ]; then
+  if printf '%s' "${body}" | jq -e '(.attributes // {})["standard.token.exchange.enabled"]' >/dev/null; then
     echo "Standard token exchange already set on ${label}"
     return 0
   fi
+  new_body="$(inject_standard_token_exchange_attrs "${body}")"
   code="$(
     curl -sS -o /tmp/kc-te-put.out -w '%{http_code}' -X PUT \
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \

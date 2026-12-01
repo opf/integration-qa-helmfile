@@ -47,6 +47,26 @@ grep -Fq '"openproject_instance_url":"https://op.example"' "${tmp}" || fail "oau
 grep -Fq '"href": "urn:openproject-org:api:v3:storages:Nextcloud"' "${tmp}" || fail "non-identity href was rewritten"
 pass "identity rewrite to public HTTPS"
 
+# Fail closed when sed finds nothing (upstream field rename).
+drift="$(mktemp)"
+echo 'no identity fields here' >"${drift}"
+USE_INCLUSTER_API=true
+NC_PUBLIC='https://nc.example'
+OP_PUBLIC='https://op.example'
+if patch_integration_script_public_identity "${drift}"; then
+  rm -f "${drift}"
+  fail "identity rewrite must fail when public hosts are missing from script"
+fi
+rm -f "${drift}"
+pass "identity rewrite fails closed on drift"
+
+# No silent master fallback for non-semver app versions.
+grep -Fq 'script_ref="master"' "${ROOT}/setup-integration.sh" \
+  && fail "setup-integration.sh must not fall back to master without INTEGRATION_APP_GIT_BRANCH" || true
+grep -Fq 'Non-semver integration_openproject version' "${ROOT}/setup-integration.sh" \
+  || fail "setup-integration.sh must error on non-semver without INTEGRATION_APP_GIT_BRANCH"
+pass "no bare master script_ref fallback"
+
 # NC 35 AMPF: OpenProject must join admin group (subadmin alone → OCS 104).
 grep -Fq "users/OpenProject/groups" "${ROOT}/setup-integration.sh" \
   || fail "setup-integration.sh missing OpenProject → admin group grant"

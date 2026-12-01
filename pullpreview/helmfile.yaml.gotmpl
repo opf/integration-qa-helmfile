@@ -121,6 +121,18 @@ releases:
       - ../values/integration.gotmpl
       - ../values/op-env.gotmpl
       - ../values/opnc-setup-job.gotmpl
+    # Job spec is immutable; delete so values/script changes re-run setup.
+    hooks:
+      - events: ["presync"]
+        showlogs: true
+        command: kubectl
+        args:
+          - delete
+          - job
+          - setup-job
+          - --namespace={{`{{.Release.Namespace}}`}}
+          - --ignore-not-found=true
+          - --wait=true
     needs:
       - openproject
       {{- if .Values.keycloak.enabled }}

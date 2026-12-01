@@ -87,6 +87,12 @@ patch_integration_script_public_identity() {
         -e "s|\"openproject_instance_url\":\"\${OPENPROJECT_HOST}\"|\"openproject_instance_url\":\"${OP_PUBLIC}\"|" \
         "$script"
     rm -f "${script}.bak"
+
+    # Fail closed: upstream field rename must not leave in-cluster URLs as identity.
+    if ! grep -Fq "${OP_PUBLIC}" "$script" || ! grep -Fq "${NC_PUBLIC}" "$script"; then
+        echo "[ERROR] Identity URL rewrite did not apply public hosts in ${script} (upstream script drift?)." >&2
+        return 1
+    fi
     echo "[INFO] Patched ${script} identity URLs to public HTTPS."
 }
 
@@ -169,7 +175,8 @@ download_integration_script() {
     elif [[ "$app_version" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
         script_ref="v${BASH_REMATCH[1]}"
     elif [[ -n "$app_version" ]]; then
-        script_ref="master"
+        echo "[ERROR] Non-semver integration_openproject version '${app_version}'; set nextcloud.enableApps[].gitBranch (INTEGRATION_APP_GIT_BRANCH) to pin the setup script."
+        return 1
     else
         echo "[ERROR] Could not detect the installed integration_openproject version."
         return 1
