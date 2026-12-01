@@ -1,6 +1,8 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import type { Page } from '@playwright/test';
 import { getErrorMessage } from './error-utils';
+import { resolveEnvName, resolveHosts } from './env-hosts';
 import { logInfo, logWarn } from './logger';
 
 const execFileAsync = promisify(execFile);
@@ -327,4 +329,47 @@ export async function getNextcloudStorageOauthClientCredentials(
       `Failed to load storage OAuth credentials: ${getErrorMessage(error)}`,
     );
   }
+}
+
+/**
+ * Recreate the NC→OP OAuth client via integration_openproject `POST …/nc-oauth`
+ * (returns plaintext secret once). Caller must already be NC admin on this page.
+ * Use when kubectl/rails cannot read OP's stored oauth_clients secret (CI/Docker).
+ */
+export async function recreateNextcloudOpenProjectOauthClientCredentials(
+  page: Page,
+): Promise<StorageOauthClientCredentials> {
+  const hosts = resolveHosts(resolveEnvName());
+  await page.goto(`https://${hosts.nextcloud}/index.php/settings/admin/openproject`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await page.waitForURL(/settings\/admin\/openproject/, { timeout: 20_000 });
+
+  const payload = await page.evaluate(async () => {
+    const token =
+      (document.querySelector('head') as HTMLElement | null)?.dataset?.requesttoken ||
+      (window as unknown as { OC?: { requestToken?: string } }).OC?.requestToken ||
+      '';
+    const res = await fetch('/index.php/apps/integration_openproject/nc-oauth', {
+      method: 'POST',
+      headers: {
+        requesttoken: token,
+        Accept: 'application/json',
+      },
+      credentials: 'same-origin',
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`nc-oauth failed: HTTP ${res.status} ${text.slice(0, 300)}`);
+    }
+    return JSON.parse(text) as Record<string, string>;
+  });
+
+  const clientId = payload.nextcloud_client_id;
+  const clientSecret = payload.nextcloud_client_secret;
+  if (!clientId || !clientSecret) {
+    throw new Error(`nc-oauth response missing credentials: ${JSON.stringify(payload)}`);
+  }
+  logInfo('Recreated NC OAuth client for OP storage (%s…)', clientId.slice(0, 8));
+  return { clientId, clientSecret };
 }

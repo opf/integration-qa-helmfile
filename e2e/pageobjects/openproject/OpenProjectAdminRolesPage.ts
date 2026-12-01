@@ -13,8 +13,9 @@ export class OpenProjectAdminRolesPage extends OpenProjectBasePage {
   }
 
   async waitForReady(): Promise<void> {
-    await this.page.waitForURL(/\/admin\/roles/, { timeout: 20000 });
-    await this.getLocator('adminRolesHeading').first().waitFor({ state: 'visible', timeout: 20000 });
+    await this.page.waitForURL(/\/admin\/roles\/?(?:\?|$)/, { timeout: 20000 });
+    // OP 18 Primer page header text varies; the New role link is stable.
+    await this.getLocator('adminRolesNewLink').first().waitFor({ state: 'visible', timeout: 20000 });
   }
 
   async hasRoleNamed(roleName: string): Promise<boolean> {
@@ -22,9 +23,13 @@ export class OpenProjectAdminRolesPage extends OpenProjectBasePage {
     return link.isVisible({ timeout: 3000 }).catch(() => false);
   }
 
+  /**
+   * Create a project role via Admin UI.
+   * Do not pass public permissions (e.g. view_project) — OP does not render them as checkboxes.
+   */
   async createProjectRole(options: {
     name: string;
-    permissions: Array<'view_project' | 'view_work_packages' | 'view_file_links'>;
+    permissions: Array<'view_work_packages' | 'view_file_links'>;
   }): Promise<void> {
     const newLink = this.getLocator('adminRolesNewLink').first();
     await newLink.click();
@@ -33,24 +38,37 @@ export class OpenProjectAdminRolesPage extends OpenProjectBasePage {
     await this.getLocator('adminRoleNameInput').first().fill(options.name);
 
     const permissionLocators = {
-      view_project: 'adminRolePermissionViewProject',
       view_work_packages: 'adminRolePermissionViewWorkPackages',
       view_file_links: 'adminRolePermissionViewFileLinks',
     } as const;
 
     for (const permission of options.permissions) {
-      const box = this.getLocator(permissionLocators[permission]).first();
-      await box.waitFor({ state: 'attached', timeout: 10000 });
-      if (!(await box.isChecked())) {
-        await box.check();
-      }
+      await this.checkPermissionCheckbox(permissionLocators[permission]);
     }
 
     await this.getLocator('adminRoleCreateButton').first().click();
-    await this.page.waitForURL(/\/admin\/roles(?:\?|$)/, { timeout: 20000 });
+    await this.page.waitForURL(/\/admin\/roles\/?(?:\?|$)/, { timeout: 20000 });
     await expect(this.page.getByRole('link', { name: options.name, exact: true }).first()).toBeVisible({
       timeout: 15000,
     });
     logInfo('Created OpenProject project role %s', options.name);
+  }
+
+  /** Expand collapsed Primer sections until the permission checkbox is visible, then check it. */
+  private async checkPermissionCheckbox(locatorKey: string): Promise<void> {
+    const box = this.getLocator(locatorKey).first();
+    await box.waitFor({ state: 'attached', timeout: 15000 });
+    if (!(await box.isVisible())) {
+      const collapsed = this.page.locator('button[aria-expanded="false"]');
+      const n = await collapsed.count();
+      for (let i = 0; i < n; i++) {
+        if (await box.isVisible()) break;
+        await collapsed.nth(i).click();
+      }
+    }
+    await box.scrollIntoViewIfNeeded();
+    if (!(await box.isChecked())) {
+      await box.check();
+    }
   }
 }

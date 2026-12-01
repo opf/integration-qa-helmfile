@@ -530,6 +530,26 @@ async function findNextcloudStorage(
   return storages.find((storage) => storage.name.toLowerCase().includes('nextcloud'));
 }
 
+/** Replace OP storage OAuth client credentials (NC app client id/secret). */
+export async function replaceNextcloudStorageOauthClientCredentials(
+  clientId: string,
+  clientSecret: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<void> {
+  const storage = await findNextcloudStorage(credentials);
+  if (!storage) {
+    throw new Error('No Nextcloud file storage found to update OAuth credentials');
+  }
+  await apiRequest(`/storages/${storage.id}/oauth_client_credentials`, 'POST', credentials, {
+    clientId,
+    clientSecret,
+  });
+  logInfo(
+    'Replaced Nextcloud storage OAuth client credentials via API (%s…)',
+    clientId.slice(0, 8),
+  );
+}
+
 async function isNextcloudProjectStorageHealthy(
   projectId: number,
   credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS

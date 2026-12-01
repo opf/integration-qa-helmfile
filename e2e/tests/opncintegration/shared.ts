@@ -586,9 +586,10 @@ export async function ensureE2ENoFilesProjectRole(page: Page): Promise<void> {
     await page.context().clearCookies();
     return;
   }
+  // view_project is public:true in OP — not on the New role form.
   await rolesPage.createProjectRole({
     name: E2E_NO_FILES_ROLE,
-    permissions: ['view_project', 'view_work_packages', 'view_file_links'],
+    permissions: ['view_work_packages', 'view_file_links'],
   });
   await page.context().clearCookies();
 }
