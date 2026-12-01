@@ -242,6 +242,9 @@ jobs:
       xwiki_host: ${{ steps.publish.outputs.xwiki_host }}
       gitlab_host: ${{ steps.publish.outputs.gitlab_host }}
       squashtm_host: ${{ steps.publish.outputs.squashtm_host }}
+      ssh_host: ${{ steps.publish.outputs.ssh_host }}
+      ssh_user: ${{ steps.publish.outputs.ssh_user }}
+      kubernetes_namespace: ${{ steps.publish.outputs.kubernetes_namespace }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -546,6 +549,8 @@ jobs:
           PREVIEW_NAME: ${{ steps.resolve.outputs.preview_name }}
           GREP: ${{ steps.resolve.outputs.grep }}
           VALIDATE_OUTCOME: ${{ steps.validate_urls.outcome }}
+          SSH_HOST: ${{ steps.pullpreview_up.outputs.host }}
+          SSH_USER: ${{ steps.pullpreview_up.outputs.username }}
         run: |
           set -euo pipefail
           tests_should_run=false
@@ -553,6 +558,8 @@ jobs:
             tests_should_run=true
           fi
           grep_b64="$(printf '%s' "${GREP}" | base64 -w0)"
+          # PullPreview helm namespace is NormalizeName("pp-" + instance name).
+          kubernetes_namespace="pp-${PREVIEW_NAME}"
           {
             echo "live=${LIVE:-}"
             echo "preview_name=${PREVIEW_NAME}"
@@ -565,6 +572,9 @@ jobs:
             echo "xwiki_host=${XWIKI_HOST:-}"
             echo "gitlab_host=${GITLAB_HOST:-}"
             echo "squashtm_host=${SQUASHTM_HOST:-}"
+            echo "ssh_host=${SSH_HOST:-}"
+            echo "ssh_user=${SSH_USER:-root}"
+            echo "kubernetes_namespace=${kubernetes_namespace}"
           } >> "$GITHUB_OUTPUT"
 
   running_tests:
@@ -573,6 +583,8 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.resolve_playwright.outputs.version }}-noble
+      # Root so we can apt-install openssh-client for preview cluster exec (TC-2258).
+      options: --user root
     timeout-minutes: 90
     env:
       CI: true
@@ -590,6 +602,7 @@ jobs:
       GITLAB_HOST: ${{ needs.deploy.outputs.gitlab_host }}
       SQUASHTM_HOST: ${{ needs.deploy.outputs.squashtm_host }}
       OPENPROJECT_URL: ${{ needs.deploy.outputs.openproject_url }}
+      KUBERNETES_NAMESPACE: ${{ needs.deploy.outputs.kubernetes_namespace }}
       E2E_ENV: pullpreview
       E2E_ADMIN_PASS: ${{ secrets.PULLPREVIEW_ADMIN_PASSWORD }}
       E2E_USER_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
@@ -617,6 +630,26 @@ jobs:
             echo "**Deploy job:** ${{ needs.deploy.result }} | live=${{ needs.deploy.outputs.live }} | tests_should_run=${{ needs.deploy.outputs.tests_should_run }}"
             echo ""
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Install OpenSSH client for cluster exec
+        if: needs.deploy.outputs.tests_should_run == 'true'
+        run: |
+          set -euo pipefail
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client
+
+      - name: Prepare preview cluster SSH (TC-2258 rails expire)
+        if: needs.deploy.outputs.tests_should_run == 'true'
+        env:
+          SSH_HOST: ${{ needs.deploy.outputs.ssh_host }}
+          SSH_USER: ${{ needs.deploy.outputs.ssh_user }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SSH_HOST:-}" ]]; then
+            echo "::error::deploy did not publish ssh_host; TC-2258 cluster exec cannot run"
+            exit 1
+          fi
+          .github/scripts/e2e-prepare-cluster-ssh.sh "${SSH_HOST}" "${SSH_USER:-root}"
 
       - name: Install dependencies
         if: needs.deploy.outputs.tests_should_run == 'true'
