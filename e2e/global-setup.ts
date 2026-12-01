@@ -103,10 +103,15 @@ async function globalSetup(config: FullConfig) {
   logInfo('='.repeat(60) + '\n');
 
   // ── Step 3: Enable direct access grants for Nextcloud WebDAV ────────
+  // SSO WebDAV uses Keycloak ROPC; oauth2 uses Basic auth and can soft-fail.
   try {
     await ensureKeycloakDirectAccessForNextcloud();
     logInfo('Keycloak direct access grants enabled for Nextcloud WebDAV');
   } catch (error: unknown) {
+    if (setupMethod === 'sso-external') {
+      logError('Failed to enable Keycloak direct access grants:', getErrorMessage(error));
+      throw error;
+    }
     logWarn('Failed to enable Keycloak direct access grants:', getErrorMessage(error));
     logWarn('   Nextcloud WebDAV operations may fail.');
   }
