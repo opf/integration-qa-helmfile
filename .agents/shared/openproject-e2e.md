@@ -131,6 +131,7 @@ try {
   - Optionally waits for Kubernetes `setup-job` completion when `SETUP_JOB_CHECK=true` (uses `utils/pod-waiter.ts`).
   - Runs `detectAllVersions()` from `utils/version-detect.ts` to populate version-related env vars (OpenProject, Nextcloud, Keycloak, etc.) if not already set.
   - Persists resolved `SETUP_METHOD` into `test-results/e2e-env.json` for workers.
+  - Enables Keycloak direct access grants for Nextcloud WebDAV (ROPC). On `sso-external` a failure **hard-fails** global setup; on `oauth2` it soft-warns (WebDAV uses Basic auth).
 - **Browser session reuse (`storageState`):**
   - Project `auth-setup` (`tests/auth.setup.ts`) runs before `op-integration-tests`, wipes `e2e/.auth/`, and writes persona files (`storage-admin`, `integration`, `secondary`, `nc-admin`). That directory is gitignored — never commit it. On SSO, `afterAll` calls `restoreAliceAdminStatus`.
   - No project-level `use.storageState`. Shared helpers in `tests/opncintegration/shared.ts` (`loginOpenProjectAs*`, `loginNextcloudAs*`) restore cookies via `ensureWithRecovery` in `utils/auth-session.ts`, then navigate. On miss they UI-login once, rewrite the persona file, and continue. Pass `{ cold: true }` (or call page-object login directly) for specs that assert login UX (e.g. `sso-logins`, OAuth connect/disconnect/revoke).
