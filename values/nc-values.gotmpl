@@ -68,7 +68,10 @@ nextcloud:
     - name: OIDC_KEYCLOAK_NEXTCLOUD_CLIENT_ID
       value: {{ .Values.integration.oidcClients.nextcloud.id }}
     - name: OIDC_KEYCLOAK_NEXTCLOUD_CLIENT_SECRET
-      value: {{ .Values.integration.oidcClients.nextcloud.secret }}
+      valueFrom:
+        secretKeyRef:
+          name: opnc-secrets
+          key: oidc-nextcloud-client-secret
     - name: OIDC_KEYCLOAK_PROVIDER_NAME
       value: {{ .Values.keycloak.providerName }}
     - name: OIDC_KEYCLOAK_DISCOVERY_URL
