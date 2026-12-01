@@ -1,6 +1,6 @@
 /**
- * Warm e2e/.auth/*.json once per run for op-integration-tests.
- * Dependent projects restore via shared login helpers; missing/stale files re-login.
+ * Warm base e2e/.auth/*.json once per run for op-integration-tests.
+ * Workers copy into e2e/.auth/w{N}/ on first use; missing/stale files re-login.
  */
 import { test as setup, expect } from '@playwright/test';
 import {
@@ -48,15 +48,15 @@ setup('storage-admin persona', async ({ page }) => {
     }
   }
   await loginOpenProjectAsStorageAdmin(page, { cold: true });
-  await savePersona(page.context(), 'storage-admin');
-  expect(personaFileExists('storage-admin')).toBe(true);
+  await savePersona(page.context(), 'storage-admin', 'base');
+  expect(personaFileExists('storage-admin', 'base')).toBe(true);
 });
 
 setup('integration persona (OP + NC)', async ({ page }) => {
   // SSO: Alice already warmed as storage-admin — reuse OP/KC cookies, then add NC.
   // Avoid a second cold OP login here (Keycloak/OP load hangs under serial setup pressure).
-  if (!isOauth2Setup() && personaFileExists('storage-admin')) {
-    const restored = await restorePersona(page.context(), 'storage-admin');
+  if (!isOauth2Setup() && personaFileExists('storage-admin', 'base')) {
+    const restored = await restorePersona(page.context(), 'storage-admin', 'base');
     if (!restored) {
       await loginOpenProjectAsIntegrationUser(page, { cold: true });
     }
@@ -69,13 +69,13 @@ setup('integration persona (OP + NC)', async ({ page }) => {
   await ncLogin.login(user.username, user.password, {
     redirectPath: '/index.php/apps/files/files',
   });
-  await savePersona(page.context(), 'integration');
-  expect(personaFileExists('integration')).toBe(true);
+  await savePersona(page.context(), 'integration', 'base');
+  expect(personaFileExists('integration', 'base')).toBe(true);
 });
 
 setup('secondary persona (OP + NC)', async ({ page }) => {
   await ensureSecondaryIntegrationUserProvisioned(page);
-  if (!personaFileExists('secondary')) {
+  if (!personaFileExists('secondary', 'base')) {
     // oauth2 provision is API-only — warm OP+NC in one context (do not cold-clear between).
     await loginOpenProjectAsSecondaryUser(page, { cold: true });
     const user = secondaryIntegrationUser();
@@ -83,9 +83,9 @@ setup('secondary persona (OP + NC)', async ({ page }) => {
     await ncLogin.login(user.username, user.password, {
       redirectPath: '/index.php/apps/files/files',
     });
-    await savePersona(page.context(), 'secondary');
+    await savePersona(page.context(), 'secondary', 'base');
   }
-  expect(personaFileExists('secondary')).toBe(true);
+  expect(personaFileExists('secondary', 'base')).toBe(true);
 });
 
 setup('nc-admin persona', async ({ page }) => {
@@ -93,7 +93,9 @@ setup('nc-admin persona', async ({ page }) => {
     cold: true,
     redirectPath: '/index.php/apps/files/files',
   });
-  await savePersona(page.context(), 'nc-admin');
+  await savePersona(page.context(), 'nc-admin', 'base');
+  expect(personaFileExists('nc-admin', 'base')).toBe(true);
+  // Worker-scoped path must copy-on-first-use from base (TA-74).
   expect(personaFileExists('nc-admin')).toBe(true);
   logInfo('[auth.setup] nc-admin warmed as %s', NC_ADMIN_USER.username);
 });
