@@ -46,6 +46,10 @@ grep -q 'ocs/v2.php/cloud/apps/integration_openproject' "$INTEGRATION_SCRIPT" ||
   fail "setup-integration.sh must detect the installed integration app version"
 grep -q 'script_ref="v${BASH_REMATCH\[1\]}"' "$INTEGRATION_SCRIPT" ||
   fail "setup-integration.sh must use the matching release setup script"
+grep -q 'script_ref="master"' "$INTEGRATION_SCRIPT" &&
+  fail "setup-integration.sh must not fall back to master without INTEGRATION_APP_GIT_BRANCH" || true
+grep -q 'Identity URL rewrite did not apply public hosts' "$INTEGRATION_SCRIPT" ||
+  fail "setup-integration.sh must fail closed when identity URL rewrite misses"
 grep -q 'INTEGRATION_SETUP_DEBUG:-false' "$INTEGRATION_SCRIPT" ||
   fail "setup-integration.sh must keep secret-bearing debug traces off by default"
 grep -q 'patch_integration_oidc_setup_script' "$INTEGRATION_SCRIPT" ||

@@ -48,7 +48,7 @@
    echo "127.0.0.1	openproject.test nextcloud.test keycloak.test openproject-assets.test xwiki.test gitlab.test squashtm.test" | sudo tee -a /etc/hosts
    ```
 
-NOTE: make sure at least one `setup-job-*` pod is completed successfully before proceeding.
+NOTE: make sure at least one `setup-job-*` pod is completed successfully before proceeding. `helmfile sync` deletes and recreates the `setup-job` Job on each deploy (immutable Job spec), so setup re-runs after values/script changes.
 
 ```bash
 NAME                                          READY   STATUS      RESTARTS   AGE

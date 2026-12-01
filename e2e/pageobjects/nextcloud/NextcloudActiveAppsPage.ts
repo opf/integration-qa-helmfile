@@ -488,10 +488,25 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
       .catch(() => false);
 
     if (!stillInstalled) {
-      logInfo('[Nextcloud Apps] App not on Disabled apps; treating as already removed');
+      logInfo('[Nextcloud Apps] App not on Disabled apps; checking Integrations for leftover enablement');
       await this.navigateToIntegrationsApps();
       await this.waitForIntegrationsAppsReady();
       await this.findOpenProjectIntegrationApp();
+      // Disable probe can miss; app may still be Active — finish Remove instead of Download.
+      if (
+        (await this.isDisableButtonPresentForOpenProjectIntegration()) ||
+        (await this.isUpdateButtonPresentForOpenProjectIntegration())
+      ) {
+        logWarn('[Nextcloud Apps] Still enabled after Disabled miss; disabling then removing');
+        await this.clickDisableOpenProjectIntegration();
+        await this.navigateToDisabledApps();
+        await this.waitForDisabledAppsReady();
+        await this.findOpenProjectIntegrationApp();
+        await this.clickRemoveOpenProjectIntegration(adminPassword);
+        await this.navigateToIntegrationsApps();
+        await this.waitForIntegrationsAppsReady();
+        await this.findOpenProjectIntegrationApp();
+      }
       return;
     }
 
