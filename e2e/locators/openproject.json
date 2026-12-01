@@ -569,13 +569,6 @@
       "value": "turbo-frame#storage_oauth_client_section .Label--success:has-text('Completed'), turbo-frame#storage_oauth_client_section :text('Storage OAuth')"
     },
 
-    "adminRolesHeading": {
-      "by": "getByRole",
-      "value": {
-        "role": "heading",
-        "name": "Roles and permissions"
-      }
-    },
     "adminRolesNewLink": {
       "by": "locator",
       "value": "a[href$='/admin/roles/new'], a[href*='/admin/roles/new']"

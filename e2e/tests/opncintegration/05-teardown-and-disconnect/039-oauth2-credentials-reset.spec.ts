@@ -13,9 +13,8 @@ import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError, logWarn } from '../../../utils/logger';
 import { loginNextcloudAsAdmin, loginOpenProjectAsStorageAdmin } from '../shared';
 
-// Lives under 05-teardown as 99-* so it runs last: CI recreates the NC OAuth client
-// (no kubectl to read OP oauth_clients), which clears user tokens and must not run
-// before Files-tab / linking suites.
+// 039-* runs after marketplace and before 04-delete-storage (storage must still exist).
+// Also after Files-tab suites: CI nc-oauth recreate clears user tokens.
 test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
   test.describe.configure({ timeout: 300_000 });
 

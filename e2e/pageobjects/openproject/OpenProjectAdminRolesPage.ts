@@ -14,7 +14,8 @@ export class OpenProjectAdminRolesPage extends OpenProjectBasePage {
 
   async waitForReady(): Promise<void> {
     await this.page.waitForURL(/\/admin\/roles/, { timeout: 20000 });
-    await this.getLocator('adminRolesHeading').first().waitFor({ state: 'visible', timeout: 20000 });
+    // OP 18 Primer page header text varies; the New role link is stable.
+    await this.getLocator('adminRolesNewLink').first().waitFor({ state: 'visible', timeout: 20000 });
   }
 
   async hasRoleNamed(roleName: string): Promise<boolean> {
