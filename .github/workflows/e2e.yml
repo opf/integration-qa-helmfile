@@ -244,7 +244,6 @@ jobs:
       squashtm_host: ${{ steps.publish.outputs.squashtm_host }}
       ssh_host: ${{ steps.publish.outputs.ssh_host }}
       ssh_user: ${{ steps.publish.outputs.ssh_user }}
-      kubernetes_namespace: ${{ steps.publish.outputs.kubernetes_namespace }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -558,8 +557,8 @@ jobs:
             tests_should_run=true
           fi
           grep_b64="$(printf '%s' "${GREP}" | base64 -w0)"
-          # PullPreview helm namespace is NormalizeName("pp-" + instance name).
-          kubernetes_namespace="pp-${PREVIEW_NAME}"
+          # Namespace is discovered over SSH in running_tests (PullPreview instance
+          # name is not the e2e-* label; see pp-gh-* vs pp-e2e-* mismatch).
           {
             echo "live=${LIVE:-}"
             echo "preview_name=${PREVIEW_NAME}"
@@ -574,7 +573,6 @@ jobs:
             echo "squashtm_host=${SQUASHTM_HOST:-}"
             echo "ssh_host=${SSH_HOST:-}"
             echo "ssh_user=${SSH_USER:-root}"
-            echo "kubernetes_namespace=${kubernetes_namespace}"
           } >> "$GITHUB_OUTPUT"
 
   running_tests:
@@ -602,7 +600,6 @@ jobs:
       GITLAB_HOST: ${{ needs.deploy.outputs.gitlab_host }}
       SQUASHTM_HOST: ${{ needs.deploy.outputs.squashtm_host }}
       OPENPROJECT_URL: ${{ needs.deploy.outputs.openproject_url }}
-      KUBERNETES_NAMESPACE: ${{ needs.deploy.outputs.kubernetes_namespace }}
       E2E_ENV: pullpreview
       E2E_ADMIN_PASS: ${{ secrets.PULLPREVIEW_ADMIN_PASSWORD }}
       E2E_USER_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
@@ -650,6 +647,25 @@ jobs:
             exit 1
           fi
           .github/scripts/e2e-prepare-cluster-ssh.sh "${SSH_HOST}" "${SSH_USER:-root}"
+          # Resolve real helm namespace (pp-gh-…), not the e2e-* workflow label.
+          ssh_args=(
+            -i "${E2E_CLUSTER_SSH_KEY_FILE}"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=no
+            -o UserKnownHostsFile=/dev/null
+            -o "CertificateFile=${E2E_CLUSTER_SSH_CERT_FILE}"
+          )
+          ns="$(
+            ssh "${ssh_args[@]}" "${E2E_CLUSTER_SSH_USER}@${E2E_CLUSTER_SSH_HOST}" \
+              "kubectl get deploy -A -o jsonpath='{range .items[*]}{.metadata.namespace}{\"\\t\"}{.metadata.name}{\"\\n\"}{end}'" \
+              | awk -F'\t' '$2 == "openproject-web" { print $1; exit }'
+          )"
+          if [[ -z "${ns}" ]]; then
+            echo "::error::Could not find deploy/openproject-web namespace on preview via SSH"
+            exit 1
+          fi
+          echo "KUBERNETES_NAMESPACE=${ns}" >>"${GITHUB_ENV}"
+          echo "Resolved preview namespace: ${ns}"
 
       - name: Install dependencies
         if: needs.deploy.outputs.tests_should_run == 'true'
