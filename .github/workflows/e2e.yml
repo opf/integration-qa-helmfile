@@ -646,17 +646,21 @@ jobs:
             echo "::error::deploy did not publish ssh_host; TC-2258 cluster exec cannot run"
             exit 1
           fi
-          .github/scripts/e2e-prepare-cluster-ssh.sh "${SSH_HOST}" "${SSH_USER:-root}"
+          # GITHUB_ENV from the script is only visible in later steps; use out_dir here.
+          out_dir="${RUNNER_TEMP}/e2e-cluster-ssh"
+          .github/scripts/e2e-prepare-cluster-ssh.sh "${SSH_HOST}" "${SSH_USER:-root}" "${out_dir}"
+          key_file="${out_dir}/id_rsa"
+          cert_file="${out_dir}/id_rsa-cert.pub"
           # Resolve real helm namespace (pp-gh-…), not the e2e-* workflow label.
           ssh_args=(
-            -i "${E2E_CLUSTER_SSH_KEY_FILE}"
+            -i "${key_file}"
             -o BatchMode=yes
             -o StrictHostKeyChecking=no
             -o UserKnownHostsFile=/dev/null
-            -o "CertificateFile=${E2E_CLUSTER_SSH_CERT_FILE}"
+            -o "CertificateFile=${cert_file}"
           )
           ns="$(
-            ssh "${ssh_args[@]}" "${E2E_CLUSTER_SSH_USER}@${E2E_CLUSTER_SSH_HOST}" \
+            ssh "${ssh_args[@]}" "${SSH_USER:-root}@${SSH_HOST}" \
               "kubectl get deploy -A -o jsonpath='{range .items[*]}{.metadata.namespace}{\"\\t\"}{.metadata.name}{\"\\n\"}{end}'" \
               | awk -F'\t' '$2 == "openproject-web" { print $1; exit }'
           )"
