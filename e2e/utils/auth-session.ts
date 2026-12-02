@@ -1,8 +1,8 @@
 /**
  * Playwright storageState cache for E2E personas.
- * Setup warms e2e/.auth/*.json; helpers restore cookies or UI-login on miss.
- * Prefer project `use.storageState` / `browser.newContext({ storageState })` when
- * a whole file stays on one persona — avoids per-test restore. Not multi-worker safe.
+ * auth-setup warms base files in e2e/.auth/*.json; workers use e2e/.auth/w{N}/
+ * (copy-on-first-use from base). Prefer project `use.storageState` /
+ * `browser.newContext({ storageState })` when a whole file stays on one persona.
  */
 import type { BrowserContext, Page } from '@playwright/test';
 import * as fs from 'fs';
@@ -17,14 +17,60 @@ export type SessionOptions = {
   cold?: boolean;
 };
 
+/** 'base' = auth-setup warmed files; 'worker' = per-parallelIndex copy. */
+export type PersonaScope = 'base' | 'worker';
+
 type StorageStateFile = {
   cookies?: Array<Parameters<BrowserContext['addCookies']>[0][number]>;
 };
 
 const AUTH_DIR = path.resolve(__dirname, '..', '.auth');
 
-export function personaPath(persona: AuthPersona): string {
+function parallelIndex(): number {
+  const raw = process.env.TEST_PARALLEL_INDEX;
+  if (raw === undefined || raw === '') {
+    return 0;
+  }
+  const n = parseInt(raw, 10);
+  return Number.isNaN(n) ? 0 : n;
+}
+
+function workerAuthDir(): string {
+  return path.join(AUTH_DIR, `w${parallelIndex()}`);
+}
+
+function basePersonaPath(persona: AuthPersona): string {
   return path.join(AUTH_DIR, `${persona}.json`);
+}
+
+/** Copy base → worker file once so parallel workers never share a path. */
+function ensureWorkerPersona(persona: AuthPersona): string {
+  const dir = workerAuthDir();
+  const dest = path.join(dir, `${persona}.json`);
+  if (fs.existsSync(dest)) {
+    return dest;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  const src = basePersonaPath(persona);
+  if (fs.existsSync(src)) {
+    fs.copyFileSync(src, dest);
+    logInfo(
+      '[auth-session] copied base persona %s → w%s',
+      persona,
+      parallelIndex(),
+    );
+  }
+  return dest;
+}
+
+export function personaPath(
+  persona: AuthPersona,
+  scope: PersonaScope = 'worker',
+): string {
+  if (scope === 'base') {
+    return basePersonaPath(persona);
+  }
+  return ensureWorkerPersona(persona);
 }
 
 /** Wipe and recreate .auth (call at start of auth.setup). */
@@ -34,26 +80,38 @@ export function clearAuthDir(): void {
   logInfo('[auth-session] cleared %s', AUTH_DIR);
 }
 
-export function invalidatePersona(persona: AuthPersona): void {
-  const file = personaPath(persona);
+export function invalidatePersona(
+  persona: AuthPersona,
+  scope: PersonaScope = 'worker',
+): void {
+  // Resolve without copy-on-first-use — do not recreate the file we are deleting.
+  const file =
+    scope === 'base'
+      ? basePersonaPath(persona)
+      : path.join(workerAuthDir(), `${persona}.json`);
   if (!fs.existsSync(file)) {
     return;
   }
   fs.unlinkSync(file);
-  logWarn('[auth-session] invalidated persona %s', persona);
+  logWarn('[auth-session] invalidated persona %s (%s)', persona, scope);
 }
 
-export function personaFileExists(persona: AuthPersona): boolean {
-  return fs.existsSync(personaPath(persona));
+export function personaFileExists(
+  persona: AuthPersona,
+  scope: PersonaScope = 'worker',
+): boolean {
+  return fs.existsSync(personaPath(persona, scope));
 }
 
 export async function savePersona(
   context: BrowserContext,
   persona: AuthPersona,
+  scope: PersonaScope = 'worker',
 ): Promise<void> {
-  fs.mkdirSync(AUTH_DIR, { recursive: true });
-  await context.storageState({ path: personaPath(persona) });
-  logInfo('[auth-session] saved persona %s', persona);
+  const file = personaPath(persona, scope);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await context.storageState({ path: file });
+  logInfo('[auth-session] saved persona %s (%s)', persona, scope);
 }
 
 /**
@@ -63,8 +121,9 @@ export async function savePersona(
 export async function restorePersona(
   context: BrowserContext,
   persona: AuthPersona,
+  scope: PersonaScope = 'worker',
 ): Promise<boolean> {
-  const file = personaPath(persona);
+  const file = personaPath(persona, scope);
   if (!fs.existsSync(file)) {
     return false;
   }
@@ -78,13 +137,13 @@ export async function restorePersona(
       persona,
       getErrorMessage(error),
     );
-    invalidatePersona(persona);
+    invalidatePersona(persona, scope);
     return false;
   }
 
   if (!Array.isArray(state.cookies) || state.cookies.length === 0) {
     logWarn('[auth-session] empty cookies for persona %s', persona);
-    invalidatePersona(persona);
+    invalidatePersona(persona, scope);
     return false;
   }
 
