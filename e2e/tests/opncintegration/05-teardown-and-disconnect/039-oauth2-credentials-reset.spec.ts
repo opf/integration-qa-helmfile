@@ -16,7 +16,7 @@ import { loginNextcloudAsAdmin, loginOpenProjectAsStorageAdmin } from '../shared
 // 039-* runs after marketplace and before 04-delete-storage (storage must still exist).
 // Also after Files-tab suites: CI nc-oauth recreate clears user tokens.
 test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  test.describe.configure({ timeout: 300_000, lock: '-exclusive-' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');

@@ -12,7 +12,7 @@ import { loginOpenProjectAsStorageAdmin } from '../shared';
 const DEMO_PROJECT = 'demo-project';
 
 test.describe('Teardown - Delete Nextcloud File Storage', dualSetupTags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  test.describe.configure({ timeout: 300_000, lock: '-exclusive-' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');

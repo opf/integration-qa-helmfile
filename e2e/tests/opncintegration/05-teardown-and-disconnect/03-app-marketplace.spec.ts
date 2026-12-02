@@ -20,7 +20,7 @@ import { waitForNextcloudStorageHealthy } from '../../../utils/test-helpers';
 const WORK_PACKAGE_ID = 2;
 
 test.describe('Installation & Upgrade - Marketplace', dualSetupTags, () => {
-  test.describe.configure({ timeout: 600_000 });
+  test.describe.configure({ timeout: 600_000, lock: '-exclusive-' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });

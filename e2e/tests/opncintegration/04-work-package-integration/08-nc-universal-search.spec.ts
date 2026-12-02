@@ -18,7 +18,8 @@ const WORK_PACKAGE_ID = 2;
 const SEARCH_QUERY = String(WORK_PACKAGE_ID);
 
 test.describe('Work Package Integration - Nextcloud Universal Search', dualSetupTags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
+  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');

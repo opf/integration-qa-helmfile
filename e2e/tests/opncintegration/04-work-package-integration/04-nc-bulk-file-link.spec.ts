@@ -30,7 +30,8 @@ const BULK_FILES = [
 ];
 
 test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
+  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');

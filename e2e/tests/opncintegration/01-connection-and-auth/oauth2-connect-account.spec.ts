@@ -14,7 +14,7 @@ import { resolveHosts } from '../../../utils/env-hosts';
 import { hostUrlPattern } from '../../../utils/url-helpers';
 
 test.describe('Connection & Auth - OAuth2 Account Connection', oauth2Tags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  test.describe.configure({ timeout: 300_000, lock: 'oliver-oauth' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');
   });

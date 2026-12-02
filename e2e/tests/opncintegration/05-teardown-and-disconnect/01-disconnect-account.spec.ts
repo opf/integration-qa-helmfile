@@ -22,7 +22,7 @@ import { ampProjectFolder, ensureOliverConnectedViaNextcloudPersonalSettings } f
 const DEMO_PROJECT = 'demo-project';
 
 test.describe('Teardown & Disconnect - OAuth2 Account Disconnection', oauth2Tags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  test.describe.configure({ timeout: 300_000, lock: 'oliver-oauth' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');
   });

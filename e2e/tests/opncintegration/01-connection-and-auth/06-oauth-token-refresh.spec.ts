@@ -19,7 +19,7 @@ import {
 } from '../shared';
 
 test.describe('OAuth Access Token Silent Refresh', oauth2Tags, () => {
-  test.describe.configure({ timeout: 360_000 });
+  test.describe.configure({ timeout: 360_000, lock: 'oliver-oauth' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');

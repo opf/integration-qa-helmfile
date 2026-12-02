@@ -19,7 +19,8 @@ const SEARCH_QUERY = String(WORK_PACKAGE_ID);
 const DOC_BODY = `Smart picker fixture\n\nCreated for TC-2248.\n`;
 
 test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSetupTags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
+  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
   let docName = '';
 
   test.beforeEach(() => {
