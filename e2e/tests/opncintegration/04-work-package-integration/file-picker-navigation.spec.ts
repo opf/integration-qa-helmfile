@@ -8,6 +8,8 @@ import { seedAmpfFolderWithFile } from '../../../utils/nextcloud-api';
 import { logInfo } from '../../../utils/logger';
 import {
   ampProjectFolder,
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   dualSetupSquashCase,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
@@ -15,9 +17,9 @@ import {
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
 
-const WORK_PACKAGE_ID = 2;
+/** Keep `&` in the folder name — that is the behaviour under test. */
 const AMPERSAND_FOLDER = 'R&D';
-const SEEDED_FILE = 'report.md';
+const SEEDED_FILE = `report-${Date.now()}.md`;
 
 const SSO_TITLE =
   'OpenProject user can Navigate into a Nextcloud folder with & in the name from OpenProject file picker';
@@ -29,15 +31,20 @@ const squash = dualSetupSquashCase(
 );
 
 test.describe('Work Package Integration - File Picker Navigation', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+  let workPackageId: number | undefined;
+
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
 
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, SEEDED_FILE);
+    if (workPackageId) {
+      await deleteWorkPackageFileLinksByName(workPackageId, SEEDED_FILE);
+    }
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -61,18 +68,19 @@ test.describe('Work Package Integration - File Picker Navigation', dualSetupTags
         await homePage.waitForReady();
       });
 
-      await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, SEEDED_FILE);
+      workPackageId = await createIsolatedDemoWorkPackage('File-picker navigation');
+      const wpId = workPackageId;
 
       await test.step('Open a work package in the project', async () => {
-        logInfo('File-picker nav', 'Step 2: Navigating to WP #%s', WORK_PACKAGE_ID);
-        await filesTab.navigateToDemoProjectWorkPackage(WORK_PACKAGE_ID);
+        logInfo('File-picker nav', 'Step 2: Navigating to WP #%s', wpId);
+        await filesTab.navigateToDemoProjectWorkPackage(wpId);
         await filesTab.waitForDemoProjectWorkPackageUrl();
       });
 
       await test.step('Go to the Files tab', async () => {
         logInfo('File-picker nav', 'Step 3: Opening Files tab');
         await filesTab.openWorkPackageFilesTab();
-        await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+        await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
       });
 
       // Seed after Files-tab connect so AMPF user ACLs / groupfolders mounts have settled.

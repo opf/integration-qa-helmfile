@@ -11,6 +11,8 @@ import {
   cleanupCollisionArtifacts,
   captureAliceAdminStatus,
   restoreAliceAdminStatus,
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   dualSetupSquashCase,
   isOauth2Setup,
   prepareIntegrationUserForDemoStorage,
@@ -21,8 +23,6 @@ import {
 import { deleteWorkPackageFileLinksByName } from '../../../utils/openproject-api';
 import { downloadNextcloudFileText } from '../../../utils/nextcloud-api';
 import { logInfo } from '../../../utils/logger';
-
-const WORK_PACKAGE_ID = 2;
 
 const uploadSquash = dualSetupSquashCase(
   { id: 2068, title: 'Upload a file from OP to NC using ampf' },
@@ -60,17 +60,19 @@ const keepBothSquash = dualSetupSquashCase(
 );
 
 test.describe('Files Tab Management', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ mode: 'serial', timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ mode: 'serial', timeout: 300_000 });
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
+
+  let workPackageId: number | undefined;
 
   test.beforeAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
     if (!isOauth2Setup()) {
       await captureAliceAdminStatus();
     }
+    workPackageId = await createIsolatedDemoWorkPackage('Files-tab management');
   });
 
   test(
@@ -79,18 +81,19 @@ test.describe('Files Tab Management', dualSetupTags, () => {
     async ({ page }) => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       const filePicker = new OpenProjectFilePickerModal(page);
+      const wpId = workPackageId!;
 
       // First serial test: full connect (oauth2 NC↔OP + Files OAuth / SSO Alice setup).
       logInfo('Files-tab upload', 'Setup: prepare integration user for current SETUP_METHOD');
       await prepareIntegrationUserForDemoStorage(page);
-      await cleanupCollisionArtifacts();
-      await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, uploadedFileName);
+      await cleanupCollisionArtifacts(wpId);
+      await deleteWorkPackageFileLinksByName(wpId, uploadedFileName);
 
       await test.step('Open target work package Files tab in OpenProject', async () => {
         await ensureFilesTabNextcloudConnected(
           page,
           filesTab,
-          WORK_PACKAGE_ID,
+          wpId,
           integrationBrowserUser(),
         );
       });
@@ -134,6 +137,7 @@ test.describe('Files Tab Management', dualSetupTags, () => {
     async ({ page }) => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       const user = integrationBrowserUser();
+      const wpId = workPackageId!;
 
       await test.step('Log in to OpenProject as the test user', async () => {
         logInfo('Files-tab actions', 'Step 1: Logging in as %s', user.username);
@@ -141,13 +145,13 @@ test.describe('Files Tab Management', dualSetupTags, () => {
       });
 
       await test.step('Open the target work package', async () => {
-        await filesTab.navigateToDemoProjectWorkPackage(WORK_PACKAGE_ID);
+        await filesTab.navigateToDemoProjectWorkPackage(wpId);
         await filesTab.waitForDemoProjectWorkPackageUrl();
       });
 
       await test.step('Open the Files tab', async () => {
         await filesTab.openWorkPackageFilesTab();
-        await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+        await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
         const fileItem = filesTab.getLinkedWorkPackageFileItem(uploadedFileName);
         await fileItem.waitFor({ state: 'visible', timeout: 15000 });
         await expect(fileItem).toContainText(uploadedFileName);
@@ -173,14 +177,15 @@ test.describe('Files Tab Management', dualSetupTags, () => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       const filePicker = new OpenProjectFilePickerModal(page);
       const user = integrationBrowserUser();
+      const wpId = workPackageId!;
 
       await loginOpenProjectAsIntegrationUser(page);
-      await cleanupCollisionArtifacts();
-      await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+      await cleanupCollisionArtifacts(wpId);
+      await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
       await filePicker.seedAmpfUpload(uploadedFileName);
 
       await test.step('Open target work package Files tab in OpenProject', async () => {
-        await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+        await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
         const seedItem = filesTab.getLinkedWorkPackageFileItem(uploadedFileName);
         await seedItem.waitFor({ state: 'visible', timeout: 15000 });
         await expect(seedItem).toContainText(uploadedFileName);
@@ -237,14 +242,15 @@ test.describe('Files Tab Management', dualSetupTags, () => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       const filePicker = new OpenProjectFilePickerModal(page);
       const user = integrationBrowserUser();
+      const wpId = workPackageId!;
 
       await loginOpenProjectAsIntegrationUser(page);
-      await cleanupCollisionArtifacts();
-      await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+      await cleanupCollisionArtifacts(wpId);
+      await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
       await filePicker.seedAmpfUpload(uploadedFileName);
 
       await test.step('Open target work package Files tab in OpenProject', async () => {
-        await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+        await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
         const seedItem = filesTab.getLinkedWorkPackageFileItem(uploadedFileName);
         await seedItem.waitFor({ state: 'visible', timeout: 15000 });
         await expect(seedItem).toContainText(uploadedFileName);
@@ -283,7 +289,11 @@ test.describe('Files Tab Management', dualSetupTags, () => {
 
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    await cleanupCollisionArtifacts();
+    if (workPackageId) {
+      await cleanupCollisionArtifacts(workPackageId);
+    }
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
     if (!isOauth2Setup()) {
       await restoreAliceAdminStatus();
     }

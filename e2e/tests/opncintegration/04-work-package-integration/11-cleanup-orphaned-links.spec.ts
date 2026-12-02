@@ -28,8 +28,9 @@ import {
 } from '../shared';
 
 const DEMO_PROJECT = 'demo-project';
-const SEED_FOLDER = 'tc-2268';
-const SEEDED_FILE = 'orphan-cleanup.md';
+const SEED_SUFFIX = Date.now();
+const SEED_FOLDER = `tc-2268-${SEED_SUFFIX}`;
+const SEEDED_FILE = `orphan-cleanup-${SEED_SUFFIX}.md`;
 const SEEDED_FILE_PATH = `OpenProject/${ampProjectFolder}/${SEED_FOLDER}/${SEEDED_FILE}`;
 
 test.describe('Work Package Integration - Orphaned File Link Cleanup', dualSetupTags, () => {

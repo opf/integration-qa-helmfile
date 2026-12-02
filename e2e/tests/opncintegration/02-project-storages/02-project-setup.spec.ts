@@ -23,6 +23,8 @@ test.describe('Project Setup', dualSetupTags, () => {
   // Copy + AMPF folder provisioning needs more than the default 30s.
   test.describe.configure({ timeout: 90_000 });
 
+  let copiedProjectIdentifier = '';
+
   test.beforeAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
     if (!isOauth2Setup()) {
@@ -35,6 +37,7 @@ test.describe('Project Setup', dualSetupTags, () => {
     squash.details,
     async ({ page }) => {
       const projectList = new OpenProjectProjectListPage(page);
+      copiedProjectIdentifier = `test-${Date.now()}`;
 
       let homePage = await test.step(
         'Log in to OpenProject as a user with admin permissions',
@@ -50,16 +53,16 @@ test.describe('Project Setup', dualSetupTags, () => {
       await test.step(
         'Copy the existing project with Nextcloud storage via the UI to a new project',
         async () => {
-          await projectList.copyDemoProjectViaUi('test');
+          await projectList.copyDemoProjectViaUi(copiedProjectIdentifier);
         }
       );
 
       await test.step('Verify redirect to the copied project', async () => {
-        await expect(page).toHaveURL(openProjectUrl('/projects/test'));
+        await expect(page).toHaveURL(openProjectUrl(`/projects/${copiedProjectIdentifier}`));
       });
 
       await test.step('Open external file storages settings for a copied project', async () => {
-        await homePage.navigateToProjectStoragesExternal('test', 30000);
+        await homePage.navigateToProjectStoragesExternal(copiedProjectIdentifier, 30000);
       });
 
       await test.step('Verify the Nextcloud storage row', async () => {
@@ -72,15 +75,20 @@ test.describe('Project Setup', dualSetupTags, () => {
 
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    try {
-      const deleted = await deleteProject('test');
-      if (deleted) {
-        logInfo('[Cleanup] Deleted copied project "test"');
-      } else {
-        logInfo('[Cleanup] Project "test" not found (already deleted or never created)');
+    if (copiedProjectIdentifier) {
+      try {
+        const deleted = await deleteProject(copiedProjectIdentifier);
+        if (deleted) {
+          logInfo('[Cleanup] Deleted copied project "%s"', copiedProjectIdentifier);
+        } else {
+          logInfo(
+            '[Cleanup] Project "%s" not found (already deleted or never created)',
+            copiedProjectIdentifier,
+          );
+        }
+      } catch (err: unknown) {
+        logWarn('[Cleanup] Failed to delete project "%s":', copiedProjectIdentifier, err);
       }
-    } catch (err: unknown) {
-      logWarn('[Cleanup] Failed to delete project "test":', err);
     }
     if (!isOauth2Setup()) {
       await restoreAliceAdminStatus();

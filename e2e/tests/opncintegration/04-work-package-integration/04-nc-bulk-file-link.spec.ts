@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   NextcloudFilesPage,
@@ -16,13 +16,14 @@ import {
 import { logInfo, logError } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 import {
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
 
-const WORK_PACKAGE_ID = 2;
 const TIMESTAMP = Date.now();
 const BULK_FILES = [
   `bulk-link-1-${TIMESTAMP}.txt`,
@@ -30,20 +31,23 @@ const BULK_FILES = [
 ];
 
 test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+  let workPackageId: number | undefined;
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
 
   test.afterAll(async () => {
+    if (!isSetupMethod('sso-external', 'oauth2')) return;
     const user = integrationBrowserUser();
     for (const fileName of BULK_FILES) {
-      try {
-        await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, fileName);
-      } catch (err: unknown) {
-        logInfo('TC-2245', 'Cleanup link error for %s:', fileName, getErrorMessage(err));
+      if (workPackageId) {
+        try {
+          await deleteWorkPackageFileLinksByName(workPackageId, fileName);
+        } catch (err: unknown) {
+          logInfo('TC-2245', 'Cleanup link error for %s:', fileName, getErrorMessage(err));
+        }
       }
       try {
         await deleteNextcloudFile(fileName, user);
@@ -51,6 +55,8 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
         logInfo('TC-2245', 'Cleanup file error for %s:', fileName, getErrorMessage(err));
       }
     }
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -64,6 +70,7 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
       logInfo('TC-2245', 'Setup: uploading multiple files for bulk linking: %o', BULK_FILES);
       try {
         await prepareIntegrationUserForDemoStorage(page);
+        workPackageId = await createIsolatedDemoWorkPackage('NC bulk file link');
         for (const fileName of BULK_FILES) {
           await uploadNextcloudFile(fileName, `Content for ${fileName}\n`, user);
         }
@@ -71,6 +78,7 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
         logError('TC-2245', 'Setup failed:', getErrorMessage(error));
         throw error;
       }
+      const wpId = workPackageId!;
 
       await test.step(
         'In Nextcloud Files list, select checkboxes for multiple files',
@@ -98,8 +106,8 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
       await test.step(
         'In modal, select target project from dropdown and search/select target work package, then click Link files',
         async () => {
-          logInfo('TC-2245', 'Step 3: Searching and selecting WP #%s in bulk link modal', WORK_PACKAGE_ID);
-          await filesPage.linkWorkPackagesInBulkModal(WORK_PACKAGE_ID);
+          logInfo('TC-2245', 'Step 3: Searching and selecting WP #%s in bulk link modal', wpId);
+          await filesPage.linkWorkPackagesInBulkModal(wpId);
           await filesPage.waitForBulkLinkSuccess();
         },
       );
@@ -108,7 +116,7 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
         'Open the target work package in OpenProject -> Files tab',
         async () => {
           logInfo('TC-2245', 'Step 4: Verifying all bulk linked files appear in OpenProject WP Files tab');
-          await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+          await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
           for (const fileName of BULK_FILES) {
             const item = filesTab.getLinkedWorkPackageFileItem(fileName);
             await expect(item).toBeVisible({ timeout: 15000 });

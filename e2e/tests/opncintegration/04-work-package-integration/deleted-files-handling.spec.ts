@@ -8,6 +8,8 @@ import { deleteNextcloudFile, seedAmpfFolderWithFile } from '../../../utils/next
 import { logInfo } from '../../../utils/logger';
 import {
   ampProjectFolder,
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   dualSetupSquashCase,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
@@ -15,9 +17,9 @@ import {
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
 
-const WORK_PACKAGE_ID = 2;
-const SEED_FOLDER = 'tc-2165';
-const SEEDED_FILE = 'delete.md';
+const SEED_SUFFIX = Date.now();
+const SEED_FOLDER = `tc-2165-${SEED_SUFFIX}`;
+const SEEDED_FILE = `delete-${SEED_SUFFIX}.md`;
 const SEEDED_FILE_PATH = `OpenProject/${ampProjectFolder}/${SEED_FOLDER}/${SEEDED_FILE}`;
 
 const SSO_TITLE = 'Display and Handle Deleted Nextcloud Files in Files Tab';
@@ -29,15 +31,20 @@ const squash = dualSetupSquashCase(
 );
 
 test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+  let workPackageId: number | undefined;
+
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
 
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, SEEDED_FILE);
+    if (workPackageId) {
+      await deleteWorkPackageFileLinksByName(workPackageId, SEEDED_FILE);
+    }
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -59,12 +66,13 @@ test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags
         openProjectSession: true,
       });
       await homePage.waitForReady();
-      await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, SEEDED_FILE);
+      workPackageId = await createIsolatedDemoWorkPackage('Deleted-files handling');
+      const wpId = workPackageId;
 
-      await filesTab.navigateToDemoProjectWorkPackage(WORK_PACKAGE_ID);
+      await filesTab.navigateToDemoProjectWorkPackage(wpId);
       await filesTab.waitForDemoProjectWorkPackageUrl();
       await filesTab.openWorkPackageFilesTab();
-      await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+      await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
 
       await test.step('Log in to Nextcloud and upload file delete.md', async () => {
         logInfo('Deleted-files', 'Step 1: Seeding %s via WebDAV AMPF helper', SEEDED_FILE_PATH);
@@ -80,7 +88,7 @@ test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags
       await test.step(
         'Link the file to the Openproject work package from the Nextcloud',
         async () => {
-          logInfo('Deleted-files', 'Step 2: Linking %s to WP #%s via file picker', SEEDED_FILE, WORK_PACKAGE_ID);
+          logInfo('Deleted-files', 'Step 2: Linking %s to WP #%s via file picker', SEEDED_FILE, wpId);
           await filePicker.openLinkExistingFilesPicker();
           await filePicker.waitForLinkPickerReady();
           await expect(filePicker.getLocator('filesPickerModal')).toBeVisible();
@@ -114,8 +122,8 @@ test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags
       await test.step(
         'Switch back to OpenProject, go to the work package and open the Files tab',
         async () => {
-          logInfo('Deleted-files', 'Step 4: Reloading WP #%s Files tab', WORK_PACKAGE_ID);
-          await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+          logInfo('Deleted-files', 'Step 4: Reloading WP #%s Files tab', wpId);
+          await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
         }
       );
 

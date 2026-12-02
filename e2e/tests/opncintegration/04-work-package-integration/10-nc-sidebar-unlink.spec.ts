@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   NextcloudFilesPage,
@@ -16,36 +16,42 @@ import {
 import { logInfo, logError } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 import {
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
 
-const WORK_PACKAGE_ID = 2;
 const TEST_FILE_NAME = `nc-sidebar-unlink-${Date.now()}.txt`;
 const TEST_FILE_CONTENT = `Sidebar unlink test file created at ${new Date().toISOString()}\n`;
 
 test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+  let workPackageId: number | undefined;
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
 
   test.afterAll(async () => {
+    if (!isSetupMethod('sso-external', 'oauth2')) return;
     const user = integrationBrowserUser();
-    try {
-      await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, TEST_FILE_NAME);
-    } catch (err: unknown) {
-      logInfo('TC-2251', 'Cleanup link error:', getErrorMessage(err));
+    if (workPackageId) {
+      try {
+        await deleteWorkPackageFileLinksByName(workPackageId, TEST_FILE_NAME);
+      } catch (err: unknown) {
+        logInfo('TC-2251', 'Cleanup link error:', getErrorMessage(err));
+      }
     }
     try {
       await deleteNextcloudFile(TEST_FILE_NAME, user);
     } catch (err: unknown) {
       logInfo('TC-2251', 'Cleanup file error:', getErrorMessage(err));
     }
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -59,11 +65,13 @@ test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTa
       logInfo('TC-2251', 'Setup: ensuring user session, uploading test file and linking WP');
       try {
         await prepareIntegrationUserForDemoStorage(page);
+        workPackageId = await createIsolatedDemoWorkPackage('NC sidebar unlink');
         await uploadNextcloudFile(TEST_FILE_NAME, TEST_FILE_CONTENT, user);
       } catch (error: unknown) {
         logError('TC-2251', 'Setup failed:', getErrorMessage(error));
         throw error;
       }
+      const wpId = workPackageId!;
 
       await test.step(
         'In Nextcloud Files, open File Details for linked file -> click OpenProject tab',
@@ -76,30 +84,30 @@ test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTa
           await filesPage.openFileDetailsSidebar(TEST_FILE_NAME);
           await filesPage.openSidebarOpenProjectTab();
           // Pre-link if not yet linked
-          const isLinked = await filesPage.hasLinkedWorkPackage(WORK_PACKAGE_ID);
+          const isLinked = await filesPage.hasLinkedWorkPackage(wpId);
           if (!isLinked) {
-            await filesPage.linkWorkPackageFromSidebar(WORK_PACKAGE_ID);
+            await filesPage.linkWorkPackageFromSidebar(wpId);
           }
           await expect(filesPage.getLocator('filesSidebarLinkedWorkPackages').first()).toBeVisible();
         },
       );
 
       await test.step('Click Unlink icon next to the work package card', async () => {
-        logInfo('TC-2251', 'Step 2: Clicking Unlink icon next to WP #%s', WORK_PACKAGE_ID);
-        await filesPage.clickUnlinkWorkPackage(WORK_PACKAGE_ID);
+        logInfo('TC-2251', 'Step 2: Clicking Unlink icon next to WP #%s', wpId);
+        await filesPage.clickUnlinkWorkPackage(wpId);
       });
 
       await test.step('Confirm unlinking in modal', async () => {
         logInfo('TC-2251', 'Step 3: Confirming unlinking action');
         await filesPage.confirmUnlinkIfPrompted();
-        await filesPage.expectLinkedWorkPackageHidden(WORK_PACKAGE_ID);
+        await filesPage.expectLinkedWorkPackageHidden(wpId);
       });
 
       await test.step(
         'Switch to OpenProject -> Work Package Files tab',
         async () => {
           logInfo('TC-2251', 'Step 4: Verifying file is no longer listed in OpenProject WP Files tab');
-          await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+          await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
           const count = await filesTab.countLinkedWorkPackageFiles(TEST_FILE_NAME);
           expect(count).toBe(0);
         },
