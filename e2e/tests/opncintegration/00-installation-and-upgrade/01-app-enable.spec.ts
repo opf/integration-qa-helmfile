@@ -17,7 +17,7 @@ import {
 const WORK_PACKAGE_ID = 2;
 
 test.describe('Installation & Upgrade - Enable App', dualSetupTags, () => {
-  test.describe.configure({ timeout: 240_000 });
+  test.describe.configure({ timeout: 240_000, lock: '-exclusive-' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });

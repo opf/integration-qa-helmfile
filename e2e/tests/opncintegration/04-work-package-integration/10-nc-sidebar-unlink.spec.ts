@@ -27,7 +27,8 @@ const TEST_FILE_NAME = `nc-sidebar-unlink-${Date.now()}.txt`;
 const TEST_FILE_CONTENT = `Sidebar unlink test file created at ${new Date().toISOString()}\n`;
 
 test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
+  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');

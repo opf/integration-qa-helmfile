@@ -12,7 +12,7 @@ import { logInfo, logError } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 
 test.describe('Connection & Auth - Nextcloud Personal OpenProject Settings', dualSetupTags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  test.describe.configure({ timeout: 300_000, lock: 'nc-personal-settings' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');

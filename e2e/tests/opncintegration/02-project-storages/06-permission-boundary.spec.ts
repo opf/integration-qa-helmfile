@@ -24,7 +24,7 @@ import {
 const DEMO_PROJECT = 'demo-project';
 
 test.describe('Permission Boundary Enforcement in Files Tab', dualSetupTags, () => {
-  test.describe.configure({ timeout: 360_000 });
+  test.describe.configure({ timeout: 360_000, lock: 'ampf-membership' });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');

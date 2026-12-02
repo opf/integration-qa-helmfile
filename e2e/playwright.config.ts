@@ -103,7 +103,17 @@ export default defineConfig({
         '**/nc-integration.spec.ts',
         '**/mcp/**/*.spec.ts',
         '**/auth.setup.ts',
+        // Runs once after this project via op-teardown-tests (storage must survive the suite).
+        '**/05-teardown-and-disconnect/04-delete-storage.spec.ts',
       ],
+    },
+    {
+      name: 'op-teardown-tests',
+      dependencies: ['op-integration-tests'],
+      use: { ...devices['Desktop Chrome'], screen: undefined },
+      fullyParallel: false,
+      workers: 1,
+      testMatch: '**/05-teardown-and-disconnect/04-delete-storage.spec.ts',
     },
     {
       name: 'mcp-tests',

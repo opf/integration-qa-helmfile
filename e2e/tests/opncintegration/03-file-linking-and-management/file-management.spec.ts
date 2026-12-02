@@ -60,7 +60,8 @@ const keepBothSquash = dualSetupSquashCase(
 );
 
 test.describe('Files Tab Management', dualSetupTags, () => {
-  test.describe.configure({ mode: 'serial', timeout: 300_000 });
+  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
+  test.describe.configure({ mode: 'serial', timeout: 300_000, lock: 'demo-files' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });

@@ -35,7 +35,8 @@ function freshFilesAuthUser(): TestUser {
 }
 
 test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, () => {
-  test.describe.configure({ timeout: 300_000 });
+  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
+  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');
   });
