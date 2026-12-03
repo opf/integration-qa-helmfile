@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   NextcloudPersonalSettingsPage,
@@ -6,6 +6,8 @@ import {
   NextcloudFilesPage,
 } from '../../../pageobjects/nextcloud';
 import {
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
@@ -13,16 +15,20 @@ import {
 import { logInfo, logError } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 
-const WORK_PACKAGE_ID = 2;
-/** Short term — longer phrases can leave NC unified search stuck on "Searching...". */
-const SEARCH_QUERY = String(WORK_PACKAGE_ID);
-
 test.describe('Work Package Integration - Nextcloud Universal Search', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  // Mutates NC personal OP prefs (unified search toggle) — same lock as personal-settings.
+  test.describe.configure({ timeout: 300_000, lock: 'nc-personal-settings' });
+  let workPackageId: number | undefined;
+  let searchQuery = '';
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+  });
+
+  test.afterAll(async () => {
+    if (!isSetupMethod('sso-external', 'oauth2')) return;
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -37,6 +43,8 @@ test.describe('Work Package Integration - Nextcloud Universal Search', dualSetup
       logInfo('TC-2249', 'Setup: preparing integration user %s', user.username);
       try {
         await prepareIntegrationUserForDemoStorage(page);
+        workPackageId = await createIsolatedDemoWorkPackage('NC universal search');
+        searchQuery = String(workPackageId);
       } catch (error: unknown) {
         logError('TC-2249', 'Setup failed:', getErrorMessage(error));
         throw error;
@@ -67,8 +75,8 @@ test.describe('Work Package Integration - Nextcloud Universal Search', dualSetup
       });
 
       await test.step('Type search query for existing work package', async () => {
-        logInfo('TC-2249', 'Step 3: Searching for work package %s', SEARCH_QUERY);
-        await header.searchUnified(SEARCH_QUERY);
+        logInfo('TC-2249', 'Step 3: Searching for work package %s', searchQuery);
+        await header.searchUnified(searchQuery);
       });
 
       await test.step(

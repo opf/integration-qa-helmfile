@@ -6,6 +6,8 @@ import {
 } from '../../../pageobjects/openproject';
 import {
   ampProjectFolder,
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
   isOauth2Setup,
@@ -18,33 +20,15 @@ import { deleteUploadedTestFile } from '../../../utils/test-helpers';
 import { downloadNextcloudFileText } from '../../../utils/nextcloud-api';
 import { logInfo, logWarn } from '../../../utils/logger';
 
-const WORK_PACKAGE_ID = 2;
 const MULTI_FILE_NAMES = [
   `op-multi-upload-a-${Date.now()}.md`,
   `op-multi-upload-b-${Date.now()}.md`,
 ];
 
-async function cleanupMultiUploadArtifacts(): Promise<void> {
-  const user = integrationBrowserUser();
-  for (const name of MULTI_FILE_NAMES) {
-    try {
-      const deleted = await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, name);
-      logInfo(`[Cleanup] Deleted file links for ${name}:`, deleted);
-    } catch (err: unknown) {
-      logWarn(`[Cleanup] Failed to delete file links for ${name}:`, err);
-    }
-    try {
-      await deleteUploadedTestFile(name, ampProjectFolder, user);
-      logInfo(`[Cleanup] Deleted ${name} from Nextcloud`);
-    } catch (err: unknown) {
-      logWarn(`[Cleanup] Failed to delete ${name} from Nextcloud:`, err);
-    }
-  }
-}
-
 test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+
+  let workPackageId: number | undefined;
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -55,11 +39,33 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
     if (!isOauth2Setup()) {
       await captureAliceAdminStatus();
     }
+    workPackageId = await createIsolatedDemoWorkPackage('Multi-file drag-drop');
   });
+
+  async function cleanupMultiUploadArtifacts(): Promise<void> {
+    if (!workPackageId) return;
+    const user = integrationBrowserUser();
+    for (const name of MULTI_FILE_NAMES) {
+      try {
+        const deleted = await deleteWorkPackageFileLinksByName(workPackageId, name);
+        logInfo(`[Cleanup] Deleted file links for ${name}:`, deleted);
+      } catch (err: unknown) {
+        logWarn(`[Cleanup] Failed to delete file links for ${name}:`, err);
+      }
+      try {
+        await deleteUploadedTestFile(name, ampProjectFolder, user);
+        logInfo(`[Cleanup] Deleted ${name} from Nextcloud`);
+      } catch (err: unknown) {
+        logWarn(`[Cleanup] Failed to delete ${name} from Nextcloud:`, err);
+      }
+    }
+  }
 
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
     await cleanupMultiUploadArtifacts();
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
     if (!isOauth2Setup()) {
       await restoreAliceAdminStatus();
     }
@@ -72,6 +78,7 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       const filePicker = new OpenProjectFilePickerModal(page);
       const user = integrationBrowserUser();
+      const wpId = workPackageId!;
 
       await prepareIntegrationUserForDemoStorage(page);
       await cleanupMultiUploadArtifacts();
@@ -79,7 +86,7 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
       await test.step(
         'Open target work package in OpenProject and navigate to Files tab',
         async () => {
-          await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+          await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
           await expect(filesTab.getLocator('workPackageFilesUploadDropBox').first()).toBeVisible({
             timeout: 15000,
           });

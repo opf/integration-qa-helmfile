@@ -28,6 +28,8 @@ import {
   waitForNextcloudStorageHealthy,
 } from '../../utils/test-helpers';
 import {
+  createWorkPackage,
+  deleteWorkPackage,
   deleteWorkPackageFileLinksByName,
   ensureOpenProjectLocalUser,
   findOpenProjectRoleByName,
@@ -94,10 +96,10 @@ export async function captureAliceAdminStatus(): Promise<void> {
   }
 }
 
-export async function cleanupCollisionArtifacts(): Promise<void> {
+export async function cleanupCollisionArtifacts(workPackageId: number): Promise<void> {
   const names = new Set<string>([uploadedFileName]);
   try {
-    const links = await listWorkPackageFileLinks(2);
+    const links = await listWorkPackageFileLinks(workPackageId);
     for (const link of links) {
       const name = link.originData?.name ?? link._links.self.title;
       if (name && keepBothSiblingPattern.test(name)) {
@@ -110,7 +112,7 @@ export async function cleanupCollisionArtifacts(): Promise<void> {
 
   for (const name of names) {
     try {
-      const deletedLinks = await deleteWorkPackageFileLinksByName(2, name);
+      const deletedLinks = await deleteWorkPackageFileLinksByName(workPackageId, name);
       logInfo(`[Cleanup] Deleted file links for ${name}:`, deletedLinks);
     } catch (err: unknown) {
       logWarn(`[Cleanup] Failed to delete file links for ${name}:`, err);
@@ -122,6 +124,26 @@ export async function cleanupCollisionArtifacts(): Promise<void> {
     } catch (err: unknown) {
       logWarn(`[Cleanup] Failed to delete ${name} from Nextcloud:`, err);
     }
+  }
+}
+
+/** Create a Demo-project work package for parallel-safe Files-tab / link tests. */
+export async function createIsolatedDemoWorkPackage(label: string): Promise<number> {
+  const created = await createWorkPackage({
+    projectIdentifier: 'demo-project',
+    subject: `${label} ${Date.now()}`,
+  });
+  return created.id;
+}
+
+export async function deleteIsolatedDemoWorkPackage(
+  workPackageId: number | undefined,
+): Promise<void> {
+  if (!workPackageId) return;
+  try {
+    await deleteWorkPackage(workPackageId);
+  } catch (err: unknown) {
+    logWarn('[Cleanup] Failed to delete isolated WP #', workPackageId, err);
   }
 }
 

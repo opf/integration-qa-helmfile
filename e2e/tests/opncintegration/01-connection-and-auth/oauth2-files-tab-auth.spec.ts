@@ -1,5 +1,5 @@
 import { Page } from '@playwright/test';
-import { test, expect, oauth2Tags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, oauth2Tags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   OpenProjectLoginPage,
@@ -17,11 +17,12 @@ import { logInfo, logError } from '../../../utils/logger';
 import { resolveHosts } from '../../../utils/env-hosts';
 import { hostUrlPattern } from '../../../utils/url-helpers';
 import {
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   grantNextcloudOAuthFromFilesTab,
   openNextcloudOAuthFromFilesTab,
 } from '../shared';
 
-const WORK_PACKAGE_ID = 2;
 const DEMO_PROJECT = 'demo-project';
 
 /** Fresh local user each run so Files shows Login without Access-token revoke. */
@@ -35,10 +36,17 @@ function freshFilesAuthUser(): TestUser {
 }
 
 test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+  let workPackageId: number | undefined;
+
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');
+  });
+
+  test.afterAll(async () => {
+    if (!isSetupMethod('oauth2')) return;
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -60,18 +68,20 @@ test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, 
         ]);
         await ensureUserIsProjectMember(user.username, DEMO_PROJECT, 'Member');
         await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
+        workPackageId = await createIsolatedDemoWorkPackage('OAuth2 files-tab auth');
       } catch (error: unknown) {
         logError('TC-2227', 'Setup failed:', getErrorMessage(error));
         throw error;
       }
+      const wpId = workPackageId!;
 
       await test.step(
         'Log in to OpenProject as the test user and navigate to a work package',
         async () => {
-          logInfo('TC-2227', 'Step 1: Logging in as %s and opening WP #%s', user.username, WORK_PACKAGE_ID);
+          logInfo('TC-2227', 'Step 1: Logging in as %s and opening WP #%s', user.username, wpId);
           const home = await opLoginPage.login(user.username, user.password);
           await home.waitForReady();
-          await filesTab.navigateToDemoProjectWorkPackage(WORK_PACKAGE_ID);
+          await filesTab.navigateToDemoProjectWorkPackage(wpId);
           await filesTab.waitForDemoProjectWorkPackageUrl();
         },
       );
@@ -92,10 +102,10 @@ test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, 
 
       await test.step('Authorize access in Nextcloud and return to OpenProject', async () => {
         logInfo('TC-2227', 'Step 4: Granting Nextcloud access and verifying Files tab connected');
-        await grantNextcloudOAuthFromFilesTab(page, oauthPage, filesTab, WORK_PACKAGE_ID, user);
+        await grantNextcloudOAuthFromFilesTab(page, oauthPage, filesTab, wpId, user);
         const linkExisting = filesTab.getLocator('linkExistingFilesButton').first();
         await expect(linkExisting).toBeVisible({ timeout: 30000 });
-        await filesTab.waitForNextcloudFilesSectionConnected(WORK_PACKAGE_ID);
+        await filesTab.waitForNextcloudFilesSectionConnected(wpId);
       });
     },
   );

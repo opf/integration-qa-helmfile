@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   NextcloudFilesPage,
@@ -16,36 +16,42 @@ import {
 import { logInfo, logError } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 import {
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
 
-const WORK_PACKAGE_ID = 2;
 const TEST_FILE_NAME = `nc-sidebar-link-${Date.now()}.txt`;
 const TEST_FILE_CONTENT = `Sidebar link test file created at ${new Date().toISOString()}\n`;
 
 test.describe('Work Package Integration - Nextcloud Sidebar Linking', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
+  let workPackageId: number | undefined;
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
 
   test.afterAll(async () => {
+    if (!isSetupMethod('sso-external', 'oauth2')) return;
     const user = integrationBrowserUser();
-    try {
-      await deleteWorkPackageFileLinksByName(WORK_PACKAGE_ID, TEST_FILE_NAME);
-    } catch (err: unknown) {
-      logInfo('TC-2244', 'Cleanup link error:', getErrorMessage(err));
+    if (workPackageId) {
+      try {
+        await deleteWorkPackageFileLinksByName(workPackageId, TEST_FILE_NAME);
+      } catch (err: unknown) {
+        logInfo('TC-2244', 'Cleanup link error:', getErrorMessage(err));
+      }
     }
     try {
       await deleteNextcloudFile(TEST_FILE_NAME, user);
     } catch (err: unknown) {
       logInfo('TC-2244', 'Cleanup file error:', getErrorMessage(err));
     }
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
   });
 
   test(
@@ -59,11 +65,13 @@ test.describe('Work Package Integration - Nextcloud Sidebar Linking', dualSetupT
       logInfo('TC-2244', 'Setup: ensuring user session and uploading test file %s', TEST_FILE_NAME);
       try {
         await prepareIntegrationUserForDemoStorage(page);
+        workPackageId = await createIsolatedDemoWorkPackage('NC sidebar link');
         await uploadNextcloudFile(TEST_FILE_NAME, TEST_FILE_CONTENT, user);
       } catch (error: unknown) {
         logError('TC-2244', 'Setup failed:', getErrorMessage(error));
         throw error;
       }
+      const wpId = workPackageId!;
 
       await test.step(
         'In Nextcloud Files app, locate target file, click context menu -> Details',
@@ -86,18 +94,18 @@ test.describe('Work Package Integration - Nextcloud Sidebar Linking', dualSetupT
       await test.step(
         'In the work package search field, type the work package ID or subject and select it from dropdown',
         async () => {
-          logInfo('TC-2244', 'Step 3: Searching and linking WP #%s', WORK_PACKAGE_ID);
-          await filesPage.linkWorkPackageFromSidebar(WORK_PACKAGE_ID);
-          const isLinked = await filesPage.hasLinkedWorkPackage(WORK_PACKAGE_ID);
+          logInfo('TC-2244', 'Step 3: Searching and linking WP #%s', wpId);
+          await filesPage.linkWorkPackageFromSidebar(wpId);
+          const isLinked = await filesPage.hasLinkedWorkPackage(wpId);
           expect(isLinked).toBe(true);
         },
       );
 
       await test.step(
-        'Switch to OpenProject, open work package #2, and navigate to Files tab',
+        'Switch to OpenProject, open work package, and navigate to Files tab',
         async () => {
           logInfo('TC-2244', 'Step 4: Verifying link appears in OpenProject WP Files tab');
-          await ensureFilesTabNextcloudConnected(page, filesTab, WORK_PACKAGE_ID, user);
+          await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
           const linkedItem = filesTab.getLinkedWorkPackageFileItem(TEST_FILE_NAME);
           await expect(linkedItem).toBeVisible({ timeout: 20000 });
         },

@@ -1,10 +1,12 @@
-import { test, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   NextcloudTextPage,
   NextcloudTalkPage,
 } from '../../../pageobjects/nextcloud';
 import {
+  createIsolatedDemoWorkPackage,
+  deleteIsolatedDemoWorkPackage,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
@@ -13,15 +15,14 @@ import { uploadNextcloudFile, deleteNextcloudFile } from '../../../utils/nextclo
 import { logInfo, logError, logWarn } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 
-const WORK_PACKAGE_ID = 2;
-const SEARCH_QUERY = String(WORK_PACKAGE_ID);
 // Plain paragraphs only — a leading `#` heading steals caret and blocks the `/` slash menu.
 const DOC_BODY = `Smart picker fixture\n\nCreated for TC-2248.\n`;
 
 test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSetupTags, () => {
-  // shortcut: demo-files until TA-76 unique WP isolation, then drop this lock
-  test.describe.configure({ timeout: 300_000, lock: 'demo-files' });
+  test.describe.configure({ timeout: 300_000 });
   let docName = '';
+  let workPackageId: number | undefined;
+  let searchQuery = '';
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -39,6 +40,12 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
     }
   });
 
+  test.afterAll(async () => {
+    if (!isSetupMethod('sso-external', 'oauth2')) return;
+    await deleteIsolatedDemoWorkPackage(workPackageId);
+    workPackageId = undefined;
+  });
+
   test(
     'Work Package Smart Picker and Card Previews in Nextcloud Text and Talk',
     squashTestCase(2248, { stepCount: 4 }),
@@ -51,6 +58,8 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
       logInfo('TC-2248', 'Setup: preparing user and uploading Text document %s', docName);
       try {
         await prepareIntegrationUserForDemoStorage(page);
+        workPackageId = await createIsolatedDemoWorkPackage('NC smart picker');
+        searchQuery = String(workPackageId);
         await uploadNextcloudFile(docName, DOC_BODY, user);
       } catch (error: unknown) {
         logError('TC-2248', 'Setup failed:', getErrorMessage(error));
@@ -75,7 +84,7 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
         async () => {
           logInfo('TC-2248', 'Step 3: Selecting OpenProject provider and searching WP');
           await textPage.selectOpenProjectProvider();
-          await textPage.searchWorkPackage(SEARCH_QUERY);
+          await textPage.searchWorkPackage(searchQuery);
         },
       );
 
@@ -83,7 +92,7 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
         'Select the target work package and verify rich reference card is inserted',
         async () => {
           logInfo('TC-2248', 'Step 4: Selecting WP and verifying rich reference card');
-          await textPage.selectFirstWorkPackageResult(SEARCH_QUERY);
+          await textPage.selectFirstWorkPackageResult(searchQuery);
           await textPage.verifyReferenceCardInserted();
         },
       );

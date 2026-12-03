@@ -13,7 +13,9 @@ import {
   restoreAliceAdminStatus,
 } from '../shared';
 import { isProjectNextcloudStorageLinked } from '../../../utils/test-helpers';
-import { logInfo } from '../../../utils/logger';
+import { deleteNextcloudProjectStorage } from '../../../utils/openproject-api';
+import { getErrorMessage } from '../../../utils/error-utils';
+import { logInfo, logWarn } from '../../../utils/logger';
 
 /** Seeded Scrum demo project — has work packages and no Nextcloud storage by default. */
 const ADDITIONAL_PROJECT_IDENTIFIER = 'your-scrum-project';
@@ -22,6 +24,9 @@ const SCRUM_WORK_PACKAGE_ID = 15;
 
 test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
+
+  /** True when this run linked storage that was previously absent — restore in afterAll. */
+  let linkedByThisTest = false;
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -36,6 +41,22 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
 
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
+    if (linkedByThisTest) {
+      try {
+        const removed = await deleteNextcloudProjectStorage(ADDITIONAL_PROJECT_IDENTIFIER);
+        logInfo(
+          '[Cleanup] Restored %s Nextcloud storage link: removed=%s',
+          ADDITIONAL_PROJECT_IDENTIFIER,
+          removed,
+        );
+      } catch (err: unknown) {
+        logWarn(
+          '[Cleanup] Failed to remove Nextcloud storage from %s: %s',
+          ADDITIONAL_PROJECT_IDENTIFIER,
+          getErrorMessage(err),
+        );
+      }
+    }
     if (!isOauth2Setup()) {
       await restoreAliceAdminStatus();
     }
@@ -79,6 +100,7 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
         }
         await adminStorages.enableProjectViaAddProjects(ADDITIONAL_PROJECT_NAME);
         await adminStorages.expectProjectListed(ADDITIONAL_PROJECT_NAME);
+        linkedByThisTest = true;
       });
 
       await test.step(

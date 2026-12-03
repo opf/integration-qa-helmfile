@@ -636,6 +636,42 @@ export async function listProjectStorages(
   return data._embedded?.elements ?? [];
 }
 
+/**
+ * Remove the instance Nextcloud storage link from a project (no-op if absent).
+ * Used to restore multi-project enable tests that temporarily link seeded projects.
+ */
+export async function deleteNextcloudProjectStorage(
+  projectIdentifier: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<boolean> {
+  const project = await findProjectByIdentifierOrName(projectIdentifier, credentials);
+  if (!project) {
+    return false;
+  }
+
+  const nextcloudStorage = await findNextcloudStorage(credentials);
+  if (!nextcloudStorage) {
+    return false;
+  }
+
+  const projectStorages = await listProjectStorages(project.id, credentials);
+  const linked = projectStorages.find(
+    (projectStorage) =>
+      getStorageIdFromHref(projectStorage._links.storage.href) === nextcloudStorage.id,
+  );
+  if (!linked) {
+    return false;
+  }
+
+  await apiRequest(`/project_storages/${linked.id}`, 'DELETE', credentials);
+  logInfo(
+    'Deleted Nextcloud project storage #%s from %s',
+    linked.id,
+    projectIdentifier,
+  );
+  return true;
+}
+
 export async function listWorkPackageFileLinks(
   workPackageId: number,
   credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
