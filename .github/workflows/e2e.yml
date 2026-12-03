@@ -1153,6 +1153,8 @@ jobs:
         run: npm ci
 
       - name: Download blob reports
+        id: blobs
+        continue-on-error: true
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           path: e2e/all-blob-reports
@@ -1160,10 +1162,21 @@ jobs:
           merge-multiple: true
 
       - name: Merge into HTML report
+        id: merge
         working-directory: e2e
-        run: npx playwright merge-reports --config merge-reports.config.ts ./all-blob-reports
+        run: |
+          set -euo pipefail
+          mkdir -p all-blob-reports
+          if [[ -z "$(find all-blob-reports -type f -print -quit 2>/dev/null || true)" ]]; then
+            echo "::warning::No blob reports to merge (shards did not upload blobs)."
+            echo "merged=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          npx playwright merge-reports --config merge-reports.config.ts ./all-blob-reports
+          echo "merged=true" >> "${GITHUB_OUTPUT}"
 
       - name: Upload merged HTML report
+        if: steps.merge.outputs.merged == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: playwright-report-merged-attempt-${{ github.run_attempt }}
