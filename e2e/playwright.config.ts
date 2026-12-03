@@ -95,8 +95,8 @@ export default defineConfig({
       name: 'op-integration-tests',
       dependencies: ['auth-setup'],
       use: { ...devices['Desktop Chrome'], screen: undefined },
-      fullyParallel: false,
-      workers: 1,
+      // Inherit top-level workers (E2E_WORKERS; default 1 local, CI sets 2).
+      fullyParallel: true,
       testMatch: '**/*.spec.ts',
       testIgnore: [
         '**/kc-integration.spec.ts',
