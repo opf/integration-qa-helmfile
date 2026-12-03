@@ -61,6 +61,17 @@ on:
         description: "[Tests] Custom --grep expression (suite=custom)"
         required: false
         type: string
+      shard_count:
+        # Each shard deploys its own PullPreview (2 = 2× Hetzner). Default 1 keeps
+        # single-preview + E2E_WORKERS=2. Raise to 2 when that wall clock is still too
+        # high. XWiki/GitLab map to separate jobs (like SSO ∥ OAuth2), not shards. MCP→1.
+        description: "[Tests] PullPreview shards (1=default; 2=own preview per shard)"
+        required: true
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "2"
       squash_iteration_id:
         description: "[Squash] Squash TM iteration ID for result import"
         required: false
@@ -220,30 +231,56 @@ jobs:
           IN_IO_BRANCH: ${{ github.event.inputs.integration_app_branch }}
         run: .github/scripts/validate-deploy-inputs.sh
 
+  resolve_shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+      shard_total: ${{ steps.set.outputs.shard_total }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Resolve shard matrix
+        id: set
+        env:
+          SHARD_COUNT: ${{ github.event.inputs.shard_count }}
+          SUITE: ${{ github.event.inputs.suite }}
+        run: |
+          set -euo pipefail
+          .github/scripts/resolve-e2e-shards.sh --self-check
+          matrix="$(.github/scripts/resolve-e2e-shards.sh "${SHARD_COUNT:-1}" "${SUITE:-}")"
+          shard_total="$(node -e 'const m=JSON.parse(process.argv[1]); process.stdout.write(String(m[0].shard_total))' "${matrix}")"
+          {
+            echo "matrix=${matrix}"
+            echo "shard_total=${shard_total}"
+          } >> "${GITHUB_OUTPUT}"
+          {
+            echo "### E2E shards"
+            echo ""
+            echo "- shard_count input: \`${SHARD_COUNT:-1}\`"
+            echo "- effective shard_total: \`${shard_total}\` (MCP forced to 1)"
+            echo "- matrix: \`${matrix}\`"
+            echo ""
+            echo "Each shard >1 deploys its own PullPreview. Never point two shards at one live stack."
+            echo ""
+          } >> "${GITHUB_STEP_SUMMARY}"
+
   deploy:
-    needs: [resolve_deploy_inputs]
+    needs: [resolve_deploy_inputs, resolve_shards]
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.resolve_shards.outputs.matrix) }}
     env:
       CI: true
       HEADLESS: true
       SKIP_SETUP_JOB_CHECK: true
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
       HETZNER_CA_KEY: ${{ secrets.HETZNER_CA_KEY }}
-    outputs:
-      live: ${{ steps.publish.outputs.live }}
-      preview_name: ${{ steps.publish.outputs.preview_name }}
-      grep_b64: ${{ steps.publish.outputs.grep_b64 }}
-      tests_should_run: ${{ steps.publish.outputs.tests_should_run }}
-      openproject_host: ${{ steps.publish.outputs.openproject_host }}
-      openproject_url: ${{ steps.publish.outputs.openproject_url }}
-      nextcloud_host: ${{ steps.publish.outputs.nextcloud_host }}
-      keycloak_host: ${{ steps.publish.outputs.keycloak_host }}
-      xwiki_host: ${{ steps.publish.outputs.xwiki_host }}
-      gitlab_host: ${{ steps.publish.outputs.gitlab_host }}
-      squashtm_host: ${{ steps.publish.outputs.squashtm_host }}
-      ssh_host: ${{ steps.publish.outputs.ssh_host }}
-      ssh_user: ${{ steps.publish.outputs.ssh_user }}
+    # Matrix job outputs do not pair per shard; hand off via e2e-shard-env-sN artifact.
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -281,6 +318,8 @@ jobs:
           IN_SQUASHTM_ENABLED: ${{ github.event.inputs.squashtm_enabled }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ matrix.shard_total }}
           SECRET_HCLOUD: ${{ secrets.HCLOUD_TOKEN }}
           SECRET_HETZNER_CA: ${{ secrets.HETZNER_CA_KEY }}
           SECRET_SQUASHTM_ADMIN_PASSWORD: ${{ secrets.SQUASHTM_ADMIN_PASSWORD }}
@@ -324,6 +363,9 @@ jobs:
           fi
 
           preview_name="e2e-${RUN_ID}-${RUN_ATTEMPT}"
+          if [[ "${SHARD_TOTAL}" -gt 1 ]]; then
+            preview_name="${preview_name}-s${SHARD}"
+          fi
 
           # Heredoc-delimited outputs guard against newlines/special chars in
           # user-provided inputs (e.g. custom_grep or preview_name).
@@ -550,6 +592,8 @@ jobs:
           VALIDATE_OUTCOME: ${{ steps.validate_urls.outcome }}
           SSH_HOST: ${{ steps.pullpreview_up.outputs.host }}
           SSH_USER: ${{ steps.pullpreview_up.outputs.username }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ matrix.shard_total }}
         run: |
           set -euo pipefail
           tests_should_run=false
@@ -559,26 +603,49 @@ jobs:
           grep_b64="$(printf '%s' "${GREP}" | base64 -w0)"
           # Namespace is discovered over SSH in running_tests (PullPreview instance
           # name is not the e2e-* label; see pp-gh-* vs pp-e2e-* mismatch).
+          # KEY=value file for the matching running_tests shard (matrix outputs do not pair).
           {
             echo "live=${LIVE:-}"
             echo "preview_name=${PREVIEW_NAME}"
             echo "grep_b64=${grep_b64}"
             echo "tests_should_run=${tests_should_run}"
             echo "openproject_host=${OPENPROJECT_HOST:-}"
+            echo "OPENPROJECT_HOST=${OPENPROJECT_HOST:-}"
             echo "openproject_url=${OPENPROJECT_URL:-}"
+            echo "OPENPROJECT_URL=${OPENPROJECT_URL:-}"
             echo "nextcloud_host=${NEXTCLOUD_HOST:-}"
+            echo "NEXTCLOUD_HOST=${NEXTCLOUD_HOST:-}"
             echo "keycloak_host=${KEYCLOAK_HOST:-}"
+            echo "KEYCLOAK_HOST=${KEYCLOAK_HOST:-}"
             echo "xwiki_host=${XWIKI_HOST:-}"
+            echo "XWIKI_HOST=${XWIKI_HOST:-}"
             echo "gitlab_host=${GITLAB_HOST:-}"
+            echo "GITLAB_HOST=${GITLAB_HOST:-}"
             echo "squashtm_host=${SQUASHTM_HOST:-}"
+            echo "SQUASHTM_HOST=${SQUASHTM_HOST:-}"
             echo "ssh_host=${SSH_HOST:-}"
             echo "ssh_user=${SSH_USER:-root}"
-          } >> "$GITHUB_OUTPUT"
+            echo "shard=${SHARD}"
+            echo "shard_total=${SHARD_TOTAL}"
+          } > e2e-shard.env
+
+      - name: Upload shard deploy env
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: e2e-shard-env-s${{ matrix.shard }}
+          path: e2e-shard.env
+          if-no-files-found: error
+          retention-days: 1
 
   running_tests:
-    needs: [deploy, resolve_playwright]
+    needs: [deploy, resolve_playwright, resolve_shards]
     if: always() && needs.resolve_playwright.result == 'success'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.resolve_shards.outputs.matrix) }}
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.resolve_playwright.outputs.version }}-noble
       # Root so we can apt-install openssh-client for preview cluster exec (TC-2258).
@@ -593,16 +660,13 @@ jobs:
       PLAYWRIGHT_IMAGE_VERSION: ${{ needs.resolve_playwright.outputs.version }}
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
       HETZNER_CA_KEY: ${{ secrets.HETZNER_CA_KEY }}
-      OPENPROJECT_HOST: ${{ needs.deploy.outputs.openproject_host }}
-      NEXTCLOUD_HOST: ${{ needs.deploy.outputs.nextcloud_host }}
-      KEYCLOAK_HOST: ${{ needs.deploy.outputs.keycloak_host }}
-      XWIKI_HOST: ${{ needs.deploy.outputs.xwiki_host }}
-      GITLAB_HOST: ${{ needs.deploy.outputs.gitlab_host }}
-      SQUASHTM_HOST: ${{ needs.deploy.outputs.squashtm_host }}
-      OPENPROJECT_URL: ${{ needs.deploy.outputs.openproject_url }}
       E2E_ENV: pullpreview
       # OP–NC integration: two workers. auth-setup / teardown / mcp projects stay workers: 1 in config.
       E2E_WORKERS: "2"
+      # Blob reporter when multi-preview sharding (merged HTML via merge_reports).
+      E2E_BLOB_REPORT: ${{ matrix.shard_total > 1 && '1' || '0' }}
+      SHARD: ${{ matrix.shard }}
+      SHARD_TOTAL: ${{ matrix.shard_total }}
       E2E_ADMIN_PASS: ${{ secrets.PULLPREVIEW_ADMIN_PASSWORD }}
       E2E_USER_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       E2E_OP_ADMIN_PASS: ${{ secrets.PULLPREVIEW_ADMIN_PASSWORD }}
@@ -619,31 +683,57 @@ jobs:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
 
+      - name: Download shard deploy env
+        id: shard_env
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: e2e-shard-env-s${{ matrix.shard }}
+          path: shard-env
+
+      - name: Load shard deploy env
+        id: load_shard
+        if: always()
+        run: |
+          set -euo pipefail
+          f="shard-env/e2e-shard.env"
+          if [[ ! -f "${f}" ]]; then
+            echo "::error::Missing e2e-shard-env-s${SHARD} artifact (deploy shard failed or did not upload)."
+            {
+              echo "live="
+              echo "tests_should_run=false"
+              echo "preview_name="
+            } >> "${GITHUB_ENV}"
+            exit 1
+          fi
+          cat "${f}" >> "${GITHUB_ENV}"
+          echo "Loaded shard env for shard ${SHARD}/${SHARD_TOTAL}"
+
       - name: Record test phase start
-        if: needs.deploy.outputs.tests_should_run == 'true'
+        if: env.tests_should_run == 'true'
         run: |
           set -euo pipefail
           {
             echo "### E2E manual run (tests)"
             echo ""
-            echo "**Deploy job:** ${{ needs.deploy.result }} | live=${{ needs.deploy.outputs.live }} | tests_should_run=${{ needs.deploy.outputs.tests_should_run }}"
+            echo "**Shard:** ${SHARD}/${SHARD_TOTAL} | live=${live} | tests_should_run=${tests_should_run} | preview=\`${preview_name}\`"
             echo ""
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Install OpenSSH client for cluster exec
-        if: needs.deploy.outputs.tests_should_run == 'true'
+        if: env.tests_should_run == 'true'
         run: |
           set -euo pipefail
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client
 
       - name: Prepare preview cluster SSH (TC-2258 rails expire)
-        if: needs.deploy.outputs.tests_should_run == 'true'
-        env:
-          SSH_HOST: ${{ needs.deploy.outputs.ssh_host }}
-          SSH_USER: ${{ needs.deploy.outputs.ssh_user }}
+        if: env.tests_should_run == 'true'
         run: |
           set -euo pipefail
+          SSH_HOST="${ssh_host:-}"
+          SSH_USER="${ssh_user:-root}"
           if [[ -z "${SSH_HOST:-}" ]]; then
             echo "::error::deploy did not publish ssh_host; TC-2258 cluster exec cannot run"
             exit 1
@@ -674,12 +764,12 @@ jobs:
           echo "Resolved preview namespace: ${ns}"
 
       - name: Install dependencies
-        if: needs.deploy.outputs.tests_should_run == 'true'
+        if: env.tests_should_run == 'true'
         working-directory: e2e
         run: npm ci
 
       - name: Verify Playwright browser availability
-        if: needs.deploy.outputs.tests_should_run == 'true'
+        if: env.tests_should_run == 'true'
         working-directory: e2e
         run: |
           set -euo pipefail
@@ -704,18 +794,17 @@ jobs:
 
       - name: Run Playwright tests
         id: tests
-        if: needs.deploy.outputs.tests_should_run == 'true'
+        if: env.tests_should_run == 'true'
         continue-on-error: true
         working-directory: e2e
         env:
           SETUP_METHOD: ${{ github.event.inputs.setup_method }}
-          TAG_GREP_B64: ${{ needs.deploy.outputs.grep_b64 }}
           SUITE: ${{ github.event.inputs.suite }}
         run: |
           set -uo pipefail
           TAG_GREP=""
-          if [[ -n "${TAG_GREP_B64:-}" ]]; then
-            TAG_GREP="$(printf '%s' "${TAG_GREP_B64}" | base64 -d)"
+          if [[ -n "${grep_b64:-}" ]]; then
+            TAG_GREP="$(printf '%s' "${grep_b64}" | base64 -d)"
           fi
           args=(npx playwright test)
           # MCP specs are setup-method agnostic (@mcp only). For OP/NC suites, AND the
@@ -731,6 +820,11 @@ jobs:
             else
               args+=(--grep "${setup_tag}")
             fi
+          fi
+          # Playwright sharding: https://playwright.dev/docs/test-sharding
+          # Each matrix job owns its own PullPreview (never share one stack across shards).
+          if [[ "${SHARD_TOTAL}" -gt 1 ]]; then
+            args+=(--shard "${SHARD}/${SHARD_TOTAL}")
           fi
           echo "Running: ${args[*]}"
           echo "Hosts: OP=${OPENPROJECT_HOST} NC=${NEXTCLOUD_HOST} KC=${KEYCLOAK_HOST} XW=${XWIKI_HOST} GL=${GITLAB_HOST} SQ=${SQUASHTM_HOST}"
@@ -748,11 +842,17 @@ jobs:
         env:
           SQUASH_TM_API_TOKEN: ${{ secrets.SQUASH_TM_API_TOKEN }}
           SQUASH_TM_ITERATION_ID: ${{ github.event.inputs.squash_iteration_id != '' && github.event.inputs.squash_iteration_id || vars.SQUASH_TM_ITERATION_ID }}
-          SQUASH_TM_SYNC_TEST_PLAN: ${{ github.event.inputs.squash_sync_test_plan == 'true' && 'true' || 'false' }}
+          SQUASH_TM_SYNC_TEST_PLAN_INPUT: ${{ github.event.inputs.squash_sync_test_plan == 'true' && 'true' || 'false' }}
           SQUASH_TM_IMPORT_STEPS: "true"
           SQUASH_TM_VALIDATE_STEP_COUNT: "true"
           SQUASH_TM_SKIP_MISSING_AUTH: "true"
         run: |
+          # Sync iteration once (shard 1 only) when multi-preview sharding; each shard still imports its subset.
+          sync="${SQUASH_TM_SYNC_TEST_PLAN_INPUT}"
+          if [[ "${SHARD_TOTAL}" -gt 1 && "${SHARD}" -ne 1 ]]; then
+            sync=false
+          fi
+          export SQUASH_TM_SYNC_TEST_PLAN="${sync}"
           _sq_start=$(date +%s)
           npm run squash:publish
           echo "TIMING_SQUASH=$(( $(date +%s) - _sq_start ))" >> "$GITHUB_ENV"
@@ -761,13 +861,13 @@ jobs:
         if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: squash-results
+          name: squash-results-s${{ matrix.shard }}
           path: e2e/playwright-report/**/squash-results.json
           if-no-files-found: ignore
           retention-days: 14
 
       - name: Add detected versions and workflow inputs to summary
-        if: always() && needs.deploy.outputs.live == 'true'
+        if: always() && env.live == 'true'
         working-directory: e2e
         env:
           IN_OP_BRANCH: ${{ github.event.inputs.openproject_branch }}
@@ -873,12 +973,12 @@ jobs:
         id: policy
         if: always()
         env:
-          LIVE: ${{ needs.deploy.outputs.live }}
-          PREVIEW_NAME: ${{ needs.deploy.outputs.preview_name }}
-          TESTS_SHOULD_RUN: ${{ needs.deploy.outputs.tests_should_run }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
         run: |
           set -euo pipefail
+          LIVE="${live:-}"
+          PREVIEW_NAME="${preview_name:-}"
+          TESTS_SHOULD_RUN="${tests_should_run:-}"
           outcome="${TESTS_OUTCOME:-skipped}"
           if [[ "${TESTS_SHOULD_RUN}" != "true" ]]; then
             outcome="skipped"
@@ -908,11 +1008,11 @@ jobs:
         if: >-
           always() &&
           steps.policy.outputs.should_teardown == 'true' &&
-          needs.deploy.outputs.preview_name != ''
+          env.preview_name != ''
         uses: ./.github/actions/pullpreview # vendored from pullpreview/action@65df5209 (POC #133) + actions/cache@v6 Node 24
         with:
           provider: hetzner
-          label: ${{ needs.deploy.outputs.preview_name }}
+          label: ${{ env.preview_name }}
           force_action: down
           deployment_target: helm
         env:
@@ -921,21 +1021,13 @@ jobs:
       - name: Keep environment notice
         if: >-
           always() &&
-          needs.deploy.outputs.live == 'true' &&
-          needs.deploy.outputs.preview_name != '' &&
+          env.live == 'true' &&
+          env.preview_name != '' &&
           steps.policy.outputs.should_teardown == 'false' &&
-          (needs.deploy.outputs.tests_should_run != 'true' || steps.tests.outcome == 'failure')
-        env:
-          PREVIEW_NAME: ${{ needs.deploy.outputs.preview_name }}
-          OPENPROJECT_URL: ${{ needs.deploy.outputs.openproject_url }}
-          NEXTCLOUD_HOST: ${{ needs.deploy.outputs.nextcloud_host }}
-          KEYCLOAK_HOST: ${{ needs.deploy.outputs.keycloak_host }}
-          XWIKI_HOST: ${{ needs.deploy.outputs.xwiki_host }}
-          SQUASHTM_HOST: ${{ needs.deploy.outputs.squashtm_host }}
-          TESTS_SHOULD_RUN: ${{ needs.deploy.outputs.tests_should_run }}
+          (env.tests_should_run != 'true' || steps.tests.outcome == 'failure')
         run: |
           set -euo pipefail
-          if [[ "${TESTS_SHOULD_RUN}" != "true" ]]; then
+          if [[ "${tests_should_run}" != "true" ]]; then
             reason="URL validation failed; preview kept for 24h (TTL), then auto-expires."
           else
             reason="Playwright tests failed; preview kept for 24h (TTL), then auto-expires."
@@ -945,20 +1037,20 @@ jobs:
             echo ""
             echo "${reason}"
             echo ""
-            echo "- Preview label: \`${PREVIEW_NAME}\`"
-            if [[ -n "${OPENPROJECT_URL}" ]]; then
+            echo "- Preview label: \`${preview_name}\`"
+            if [[ -n "${OPENPROJECT_URL:-}" ]]; then
               echo "- OpenProject: ${OPENPROJECT_URL}"
             fi
-            if [[ -n "${NEXTCLOUD_HOST}" ]]; then
+            if [[ -n "${NEXTCLOUD_HOST:-}" ]]; then
               echo "- Nextcloud: https://${NEXTCLOUD_HOST}"
             fi
-            if [[ -n "${KEYCLOAK_HOST}" ]]; then
+            if [[ -n "${KEYCLOAK_HOST:-}" ]]; then
               echo "- Keycloak: https://${KEYCLOAK_HOST}"
             fi
-            if [[ -n "${XWIKI_HOST}" ]]; then
+            if [[ -n "${XWIKI_HOST:-}" ]]; then
               echo "- XWiki: https://${XWIKI_HOST}"
             fi
-            if [[ -n "${SQUASHTM_HOST}" ]]; then
+            if [[ -n "${SQUASHTM_HOST:-}" ]]; then
               echo "- Squash TM: https://${SQUASHTM_HOST}/squash"
             fi
             echo ""
@@ -968,30 +1060,39 @@ jobs:
             echo "- \`confirm_teardown=true\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Playwright report
-        if: always() && needs.deploy.outputs.live == 'true'
+      - name: Upload blob report
+        if: ${{ !cancelled() && matrix.shard_total > 1 && env.live == 'true' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: playwright-report
+          name: blob-report-${{ matrix.shard }}
+          path: e2e/blob-report
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload Playwright report
+        if: always() && env.live == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: playwright-report-s${{ matrix.shard }}
           path: e2e/playwright-report
           if-no-files-found: warn
           retention-days: 14
 
       - name: Upload e2e test results (incl. e2e-env.json)
-        if: always() && needs.deploy.outputs.live == 'true'
+        if: always() && env.live == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: e2e-test-results
+          name: e2e-test-results-s${{ matrix.shard }}
           path: e2e/test-results
           if-no-files-found: warn
           retention-days: 14
 
       - name: Test phase timing summary
-        if: always() && needs.deploy.outputs.live == 'true'
+        if: always() && env.live == 'true'
         run: |
           set -euo pipefail
           {
-            echo "### Test phase timings"
+            echo "### Test phase timings (shard ${SHARD}/${SHARD_TOTAL})"
             echo ""
             echo "| Phase | Seconds |"
             echo "|---|---|"
@@ -1002,32 +1103,30 @@ jobs:
       - name: Final status
         if: always()
         env:
-          DEPLOY_RESULT: ${{ needs.deploy.result }}
-          PREVIEW_LIVE: ${{ needs.deploy.outputs.live }}
-          TESTS_SHOULD_RUN: ${{ needs.deploy.outputs.tests_should_run }}
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          LOAD_OUTCOME: ${{ steps.load_shard.outcome }}
         run: |
           set -euo pipefail
-          if [[ "${PREVIEW_LIVE}" != "true" ]]; then
-            if [[ "${DEPLOY_RESULT}" == "failure" ]]; then
-              echo "::error::Deploy job failed before the preview was ready; see the **deploy** job logs."
-            else
-              echo "::error::PullPreview did not become live."
-            fi
+          if [[ "${LOAD_OUTCOME}" != "success" ]]; then
+            echo "::error::Deploy shard ${SHARD} did not publish env (see deploy / e2e-shard-env-s${SHARD})."
             exit 1
           fi
-          if [[ "${TESTS_SHOULD_RUN}" != "true" ]]; then
+          if [[ "${live:-}" != "true" ]]; then
+            echo "::error::PullPreview did not become live for shard ${SHARD}."
+            exit 1
+          fi
+          if [[ "${tests_should_run:-}" != "true" ]]; then
             echo "::error::Preview was live but URL validation or host export did not complete; tests were not run. Preview kept for debugging; tear down via **PullPreview Cleanup** (target=e2e)."
             exit 1
           fi
           case "${TESTS_OUTCOME}" in
             success) exit 0 ;;
             failure)
-              echo "::error::Playwright tests failed. Preview kept for debugging; tear down via **PullPreview Cleanup** (target=e2e)."
+              echo "::error::Playwright tests failed on shard ${SHARD}/${SHARD_TOTAL}. Preview kept for debugging; tear down via **PullPreview Cleanup** (target=e2e)."
               exit 1
               ;;
             skipped)
-              echo "::error::Playwright tests did not run (earlier step failed or was skipped)."
+              echo "::error::Playwright tests did not run on shard ${SHARD} (earlier step failed or was skipped)."
               exit 1
               ;;
             *)
@@ -1035,3 +1134,76 @@ jobs:
               exit 1
               ;;
           esac
+
+  merge_reports:
+    # Playwright docs: merge blob reports after all shards, even if some failed.
+    needs: [running_tests, resolve_playwright, resolve_shards]
+    if: ${{ !cancelled() && needs.resolve_shards.outputs.shard_total != '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.resolve_playwright.outputs.version }}-noble
+      options: --user root
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Install dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Download blob reports
+        id: blobs
+        continue-on-error: true
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          path: e2e/all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      - name: Merge into HTML report
+        id: merge
+        working-directory: e2e
+        run: |
+          set -euo pipefail
+          mkdir -p all-blob-reports
+          if [[ -z "$(find all-blob-reports -type f -print -quit 2>/dev/null || true)" ]]; then
+            echo "::warning::No blob reports to merge (shards did not upload blobs)."
+            echo "merged=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          npx playwright merge-reports --config merge-reports.config.ts ./all-blob-reports
+          echo "merged=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload merged HTML report
+        if: steps.merge.outputs.merged == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: playwright-report-merged-attempt-${{ github.run_attempt }}
+          path: e2e/playwright-report/merged
+          if-no-files-found: warn
+          retention-days: 14
+
+  e2e_result:
+    # Overall workflow fails if any shard failed (fail-fast is false on the matrix).
+    needs: [running_tests, merge_reports, resolve_shards]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all shards green
+        env:
+          TESTS_RESULT: ${{ needs.running_tests.result }}
+          MERGE_RESULT: ${{ needs.merge_reports.result }}
+          SHARD_TOTAL: ${{ needs.resolve_shards.outputs.shard_total }}
+        run: |
+          set -euo pipefail
+          if [[ "${TESTS_RESULT}" != "success" ]]; then
+            echo "::error::One or more E2E shards failed (running_tests=${TESTS_RESULT})."
+            exit 1
+          fi
+          if [[ "${SHARD_TOTAL}" != "1" && "${MERGE_RESULT}" == "failure" ]]; then
+            echo "::error::merge_reports failed."
+            exit 1
+          fi
+          echo "E2E shards OK (shard_total=${SHARD_TOTAL}, merge=${MERGE_RESULT})."

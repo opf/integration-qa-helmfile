@@ -38,6 +38,8 @@ function runTimestamp(): string {
 
 // Report and run artifacts in timestamped folder outside test-results (Playwright disallows HTML report inside test-results)
 const runDir = `playwright-report/run-${runTimestamp()}`;
+// Multi-preview CI shards set E2E_BLOB_REPORT=1; merge-reports builds the combined HTML.
+const blobReport = process.env.E2E_BLOB_REPORT === '1';
 
 export default defineConfig({
   testDir: './tests',
@@ -46,12 +48,19 @@ export default defineConfig({
   // CI: one retry classifies intermittent PullPreview flakes without doubling wall time.
   retries: process.env.CI ? 1 : 0,
   globalSetup: require.resolve('./global-setup'),
-  reporter: [
-    ['list'],
-    ['html', { outputFolder: `${runDir}/report`, open: 'never' }],
-    ['json', { outputFile: `${runDir}/results.json` }],
-    ['junit', { outputFile: `${runDir}/junit.xml` }],
-  ],
+  reporter: blobReport
+    ? [
+        ['list'],
+        ['blob', { outputDir: 'blob-report' }],
+        ['json', { outputFile: `${runDir}/results.json` }],
+        ['junit', { outputFile: `${runDir}/junit.xml` }],
+      ]
+    : [
+        ['list'],
+        ['html', { outputFolder: `${runDir}/report`, open: 'never' }],
+        ['json', { outputFile: `${runDir}/results.json` }],
+        ['junit', { outputFile: `${runDir}/junit.xml` }],
+      ],
   use: {
     baseURL: baseURL,
     trace: 'retain-on-failure',
