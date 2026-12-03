@@ -601,6 +601,8 @@ jobs:
       SQUASHTM_HOST: ${{ needs.deploy.outputs.squashtm_host }}
       OPENPROJECT_URL: ${{ needs.deploy.outputs.openproject_url }}
       E2E_ENV: pullpreview
+      # OP–NC integration: two workers. auth-setup / teardown / mcp projects stay workers: 1 in config.
+      E2E_WORKERS: "2"
       E2E_ADMIN_PASS: ${{ secrets.PULLPREVIEW_ADMIN_PASSWORD }}
       E2E_USER_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       E2E_OP_ADMIN_PASS: ${{ secrets.PULLPREVIEW_ADMIN_PASSWORD }}
