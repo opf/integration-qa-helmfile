@@ -127,6 +127,7 @@ try {
   - Pure Keycloak-only or Oliver-connect/disconnect-only flows stay single-mode (`oauth2Tags` or `ssoExternalTags`). Shared product flows (enable/marketplace/upgrade, project storages, file linking, NC admin/personal settings, header link, unified search, dashboard widget, Text/Talk smart picker) are dual-mode.
   - Match Playwright to the **currently deployed** stack (`environments/override.yaml` / `SETUP_METHOD`). Do not redeploy just to flip auth mode when the suite under test is dual-mode.
   - Local example: with no `SETUP_METHOD` and no `setupMethod` in override (or `setupMethod: 'oauth2'`), `E2E_ENV=local ./run-tests.sh --no-open-report --project=op-integration-tests` runs `@oauth2` and skips `@sso-external`. For Keycloak SSO stacks set `setupMethod: 'sso-external'` in override (or `SETUP_METHOD=sso-external`).
+  - **Never change Helm/chart/setup to green a failing E2E** (charts, helmfile, default environments, setup scripts). Do not re-introduce NC admin-group grants or similar privilege escalations to hide AMPF/storage failures (NEX-738). Fix or quarantine the product/test; see `AGENTS.md` Editing Standards.
 - `global-setup.ts`:
   - Optionally waits for Kubernetes `setup-job` completion when `SETUP_JOB_CHECK=true` (uses `utils/pod-waiter.ts`).
   - Runs `detectAllVersions()` from `utils/version-detect.ts` to populate version-related env vars (OpenProject, Nextcloud, Keycloak, etc.) if not already set.

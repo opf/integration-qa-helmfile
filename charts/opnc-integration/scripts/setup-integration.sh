@@ -172,11 +172,9 @@ download_integration_script() {
 
     if [[ -n "${INTEGRATION_APP_GIT_BRANCH:-}" ]]; then
         script_ref="$INTEGRATION_APP_GIT_BRANCH"
-    elif [[ "$app_version" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-        script_ref="v${BASH_REMATCH[1]}"
     elif [[ -n "$app_version" ]]; then
-        echo "[ERROR] Non-semver integration_openproject version '${app_version}'; set nextcloud.enableApps[].gitBranch (INTEGRATION_APP_GIT_BRANCH) to pin the setup script."
-        return 1
+        # Semver and nightlies are Git tags with a v prefix (v3.3.0, v3.4.0-20261203-nightly).
+        script_ref="v${app_version#v}"
     else
         echo "[ERROR] Could not detect the installed integration_openproject version."
         return 1
@@ -293,10 +291,8 @@ elif [[ "$INTEGRATION_APP_SETUP_METHOD" == "sso-external" ]]; then
 fi
 
 # AMPF sync adds project members to the OpenProject group via the OpenProject app
-# password. On NC 35, group-subadmin alone still returns OCS 104 for that call —
-# membership in the admin group is what makes AMPF health go Healthy.
-# shortcut: admin-group grant may hide an NC 35 product bug if customers are only
-# told to use subadmin — confirm with integration-app / file upstream if undocumented.
+# password. Product setup is OpenProject-group subadmin only — do not add the
+# OpenProject user to Nextcloud admin (that hid NEX-738 / NC OCS 104 on NC 35).
 ensure_openproject_ampf_privileges() {
     local code
     code=$(curl -sS -o /tmp/op-subadmin.ocs -w "%{http_code}" --connect-timeout 5 --max-time 15 \
@@ -307,23 +303,10 @@ ensure_openproject_ampf_privileges() {
     # OCS 102 = group missing — fail closed (do not treat as success).
     if grep -q '<statuscode>100</statuscode>' /tmp/op-subadmin.ocs 2>/dev/null; then
         echo "[INFO] Ensured OpenProject is subadmin of OpenProject group (HTTP $code)."
-    else
-        echo "::error::Could not ensure OpenProject group subadmin (HTTP $code)." >&2
-        cat /tmp/op-subadmin.ocs >&2 || true
-        return 1
-    fi
-
-    code=$(curl -sS -o /tmp/op-admin-group.ocs -w "%{http_code}" --connect-timeout 5 --max-time 15 \
-        -u "$NC_ADMIN_USERNAME:$NC_ADMIN_PASSWORD" \
-        -H 'OCS-APIRequest: true' \
-        -X POST "$NC_HOST/ocs/v1.php/cloud/users/OpenProject/groups" \
-        -d 'groupid=admin' || echo "000")
-    if grep -q '<statuscode>100</statuscode>' /tmp/op-admin-group.ocs 2>/dev/null; then
-        echo "[INFO] Ensured OpenProject is in Nextcloud admin group (HTTP $code)."
         return 0
     fi
-    echo "::error::Could not add OpenProject to admin group (HTTP $code); AMPF stays unhealthy." >&2
-    cat /tmp/op-admin-group.ocs >&2 || true
+    echo "::error::Could not ensure OpenProject group subadmin (HTTP $code)." >&2
+    cat /tmp/op-subadmin.ocs >&2 || true
     return 1
 }
 

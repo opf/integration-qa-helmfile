@@ -48,3 +48,4 @@ This file is the canonical always-on project guidance for AI coding agents. Code
 - Keep documentation and comments concise; add comments only for non-obvious logic.
 - Do not commit generated Playwright reports, traces, videos, local `.env` files, or local override files.
 - Never revert unrelated local changes.
+- Never change Helm/chart/setup configuration (`charts/`, `helmfile.yaml`, `environments/` defaults, setup scripts under `charts/opnc-integration/scripts/`) to make a failing E2E pass. A red test against a customer-faithful stack is a product or test-coverage signal (e.g. NEX-738); fix or quarantine the product/test, do not paper over it with privilege grants, env toggles, or “heal the stack” hooks. Local `environments/override.yaml` remains for intentional local stack settings only, not as a silent CI workaround.
