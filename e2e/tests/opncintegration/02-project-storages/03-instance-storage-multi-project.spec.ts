@@ -7,10 +7,7 @@ import {
   OpenProjectWorkPackageFilesTab,
 } from '../../../pageobjects/openproject';
 import {
-  captureAliceAdminStatus,
-  isOauth2Setup,
   loginOpenProjectAsStorageAdmin,
-  restoreAliceAdminStatus,
 } from '../shared';
 import { isProjectNextcloudStorageLinked } from '../../../utils/test-helpers';
 import { deleteNextcloudProjectStorage } from '../../../utils/openproject-api';
@@ -32,13 +29,6 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
   });
 
-  test.beforeAll(async () => {
-    if (!isSetupMethod('sso-external', 'oauth2')) return;
-    if (!isOauth2Setup()) {
-      await captureAliceAdminStatus();
-    }
-  });
-
   test.afterAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
     if (linkedByThisTest) {
@@ -56,9 +46,6 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
           getErrorMessage(err),
         );
       }
-    }
-    if (!isOauth2Setup()) {
-      await restoreAliceAdminStatus();
     }
   });
 

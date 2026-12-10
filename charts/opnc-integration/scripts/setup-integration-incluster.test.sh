@@ -68,8 +68,12 @@ grep -Fq 'script_ref="v${app_version#v}"' "${ROOT}/setup-integration.sh" \
 pass "version maps to v-prefixed Git tag; no bare master fallback"
 
 # AMPF: OpenProject-group subadmin only (no NC admin membership — that hid NEX-738).
-grep -Fxq "ensure_openproject_ampf_privileges" "${ROOT}/setup-integration.sh" \
+grep -Fxq "    ensure_openproject_ampf_privileges" "${ROOT}/setup-integration.sh" \
   || fail "setup-integration.sh must call ensure_openproject_ampf_privileges"
+grep -Fq 'export SETUP_PROJECT_FOLDER="${SETUP_PROJECT_FOLDER:-true}"' "${ROOT}/setup-integration.sh" \
+  || fail "SETUP_PROJECT_FOLDER must default from env (integration.setupProjectFolder)"
+grep -Fq 'if [[ "$SETUP_PROJECT_FOLDER" == "true" ]]; then' "${ROOT}/setup-integration.sh" \
+  || fail "AMPF privileges must only be ensured when SETUP_PROJECT_FOLDER=true"
 grep -Fq "users/OpenProject/subadmins" "${ROOT}/setup-integration.sh" \
   || fail "setup-integration.sh missing OpenProject → OpenProject-group subadmin grant"
 grep -Fq "groupid=OpenProject" "${ROOT}/setup-integration.sh" \
@@ -87,5 +91,26 @@ fi
 grep -Fq '<statuscode>100</statuscode>' "${ROOT}/setup-integration.sh" \
   || fail "setup-integration.sh must require OCS 100 for AMPF privilege grants"
 pass "AMPF OpenProject-group subadmin only (no admin escalation)"
+
+# sso-external: TE on for manual stacks, off (OP login token) for E2E stacks.
+grep -Fq 'SSO_TOKEN_EXCHANGE="${SSO_TOKEN_EXCHANGE:-true}"' "${ROOT}/setup-integration.sh" \
+  || fail "SSO_TOKEN_EXCHANGE must default to true"
+grep -Fq 'if [[ "$SSO_TOKEN_EXCHANGE" == "true" ]]; then' "${ROOT}/setup-integration.sh" \
+  || fail "sso-external must branch on SSO_TOKEN_EXCHANGE"
+grep -Fq 'NC_INTEGRATION_TOKEN_EXCHANGE=true' "${ROOT}/setup-integration.sh" \
+  || fail "TE branch must enable NC token exchange"
+grep -Fq 'OP_STORAGE_AUDIENCE=nextcloud' "${ROOT}/setup-integration.sh" \
+  || fail "TE branch must set OP storage audience"
+grep -Fq 'NC_INTEGRATION_TOKEN_EXCHANGE=false' "${ROOT}/setup-integration.sh" \
+  || fail "non-TE branch must disable NC token exchange"
+grep -Fq 'OP_USE_LOGIN_TOKEN=true' "${ROOT}/setup-integration.sh" \
+  || fail "non-TE branch must use the OpenProject login token"
+pass "sso-external token exchange switch"
+
+# Upstream OIDC script runs unpatched (v3.3.0+ already checks status:true).
+if grep -Fq 'patch_integration_oidc_setup_script' "${ROOT}/setup-integration.sh"; then
+  fail "setup-integration.sh must not rewrite integration_oidc_setup.sh success checks"
+fi
+pass "no OIDC setup success-check rewrite"
 
 echo "[PASS] setup-integration in-cluster helpers"

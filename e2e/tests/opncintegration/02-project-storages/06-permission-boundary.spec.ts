@@ -1,4 +1,4 @@
-import { test, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   OpenProjectWorkPackageFilesTab,
@@ -28,6 +28,7 @@ test.describe('Permission Boundary Enforcement in Files Tab', dualSetupTags, () 
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
 
   test(

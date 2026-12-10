@@ -9,6 +9,7 @@ import { FILES_AUTH_OAUTH_USER, type TestUser } from '../../../utils/test-users'
 import { ensureNextcloudLocalUser } from '../../../utils/nextcloud-api';
 import {
   ensureOpenProjectLocalUser,
+  ensureUserIsNotProjectMember,
   ensureUserIsProjectMember,
 } from '../../../utils/openproject-api';
 import { ensureProjectHasNextcloudStorage } from '../../../utils/test-helpers';
@@ -38,6 +39,7 @@ function freshFilesAuthUser(): TestUser {
 test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, () => {
   test.describe.configure({ timeout: 300_000 });
   let workPackageId: number | undefined;
+  let filesAuthUsername: string | undefined;
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');
@@ -47,6 +49,11 @@ test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, 
     if (!isSetupMethod('oauth2')) return;
     await deleteIsolatedDemoWorkPackage(workPackageId);
     workPackageId = undefined;
+    // Membership left in Demo poisons AMPF sync for later specs (NEX-738-class Error).
+    if (filesAuthUsername) {
+      await ensureUserIsNotProjectMember(filesAuthUsername, DEMO_PROJECT);
+      filesAuthUsername = undefined;
+    }
   });
 
   test(
@@ -57,6 +64,7 @@ test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, 
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       const hosts = resolveHosts();
       const user = freshFilesAuthUser();
+      filesAuthUsername = user.username;
       let oauthPage: Page = page;
 
       // Prerequisites: never-authorized OP→NC user (no revoke / NC disconnect).

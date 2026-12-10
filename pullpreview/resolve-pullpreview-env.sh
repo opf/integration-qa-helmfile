@@ -163,6 +163,10 @@ setup_method = opnc.get("integrationSetupMethod")
 if setup_method:
     values["INTEGRATION_SETUP_METHOD"] = str(setup_method)
 
+sso_te = opnc.get("integrationSsoTokenExchange")
+if sso_te is not None:
+    values["SSO_TOKEN_EXCHANGE"] = str(sso_te).lower()
+
 op_version = (op.get("image") or {}).get("tag") or (opnc.get("openproject") or {}).get("dockerTag")
 if op_version:
     values["OPENPROJECT_VERSION"] = str(op_version)

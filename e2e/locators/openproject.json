@@ -171,7 +171,6 @@
       "by": "locator",
       "value": "table tbody tr:has(td.provider_type:has-text('Nextcloud')) a[href*='delete'], table tbody tr:has(td.provider_type:has-text('Nextcloud')) button:has(.octicon-trash), table tbody tr:has(td.provider_type:has-text('Nextcloud')) a:has(.octicon-trash)"
     },
-
     "storageRemoveConfirmButton": {
       "by": "getByRole",
       "value": {
@@ -179,7 +178,6 @@
         "name": "Delete"
       }
     },
-
     "workPackageFilesUploadInput": {
       "by": "locator",
       "value": "input#upload_files[name='upload_files']"
@@ -384,14 +382,6 @@
       "by": "locator",
       "value": "text=/^Passed$/i"
     },
-    "storageHealthWarningSummary": {
-      "by": "locator",
-      "value": "text=/check returned a warning|checks returned a warning|completed with warning|\\d+ checks? failed|Some checks failed/i"
-    },
-    "storageHealthWarningLabel": {
-      "by": "locator",
-      "value": ".Label--warning:has-text('Warning'), span.Label:has-text('Warning'), text=/^Warning$/i"
-    },
     "storageHealthRunChecksButton": {
       "by": "getByRole",
       "value": {
@@ -481,7 +471,6 @@
       "by": "locator",
       "value": ".enjoyhint_close_btn"
     },
-
     "tutorialNextButton": {
       "by": "locator",
       "value": "text=Next"
@@ -520,7 +509,6 @@
       "by": "locator",
       "value": ".op-file-section--empty-list-hint, [class*='op-file-section--empty']:has-text('no linked files'), text=/Currently there are no linked files/i"
     },
-
     "adminStoragesProjectsTable": {
       "by": "locator",
       "value": "table.op-storages-projects-table, .generic-table--results-container"
@@ -528,6 +516,14 @@
     "storageHealthPill": {
       "by": "locator",
       "value": "[data-test-selector='storage-health-status'], .op-storage-health-pill, .Label--success:has-text('Healthy'), span.Label:has-text('Healthy')"
+    },
+    "storageAmpfErrorLabel": {
+      "by": "locator",
+      "value": "#storages-admin-side-panel-health-notifications-component span.Label--danger:has-text('Error')"
+    },
+    "storageAmpfErrorMessage": {
+      "by": "locator",
+      "value": "#storages-admin-side-panel-health-notifications-component span.color-fg-muted"
     },
     "storageSyncNowButton": {
       "by": "getByRole",
@@ -544,7 +540,6 @@
       "by": "locator",
       "value": "text=/Synchronization queued/i"
     },
-
     "replaceNextcloudOAuthButton": {
       "by": "locator",
       "value": "a[href*='oauth_client/new'], a[aria-labelledby]:has(+ tool-tip:has-text('Replace Nextcloud OAuth')), turbo-frame#storage_oauth_client_section a[href*='oauth_client']"
@@ -568,7 +563,6 @@
       "by": "locator",
       "value": "turbo-frame#storage_oauth_client_section .Label--success:has-text('Completed'), turbo-frame#storage_oauth_client_section :text('Storage OAuth')"
     },
-
     "adminRolesNewLink": {
       "by": "locator",
       "value": "a[href$='/admin/roles/new'], a[href*='/admin/roles/new']"

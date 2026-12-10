@@ -20,6 +20,14 @@ inject_standard_token_exchange_attrs() {
     end'
 }
 
+# Mirror of keycloak.sh strip_standard_token_exchange_attrs (jq).
+strip_standard_token_exchange_attrs() {
+  body="$1"
+  printf '%s' "${body}" | jq -c '
+    .attributes = ((.attributes // {})
+      | del(.["standard.token.exchange.enabled"], .["standard.token.exchange.enableRefreshRequestedTokenType"]))'
+}
+
 assert_json() {
   local label="$1"
   local json="$2"
@@ -46,6 +54,17 @@ printf '%s' "${got}" | jq -e '.attributes["standard.token.exchange.enabled"] == 
   || fail "already-set TE should remain"
 pass "already has TE attrs"
 
+with_te='{"id":"abc","attributes":{"standard.token.exchange.enabled":"true","standard.token.exchange.enableRefreshRequestedTokenType":"SAME_SESSION","oauth2.device.authorization.grant.enabled":"true"}}'
+got="$(strip_standard_token_exchange_attrs "${with_te}")"
+assert_json "strip TE" "${got}"
+printf '%s' "${got}" | jq -e '(.attributes | has("standard.token.exchange.enabled") | not)
+  and (.attributes | has("standard.token.exchange.enableRefreshRequestedTokenType") | not)
+  and .attributes["oauth2.device.authorization.grant.enabled"] == "true"' >/dev/null \
+  || fail "strip must remove TE keys and keep other attributes"
+got="$(strip_standard_token_exchange_attrs '{"id":"abc"}')"
+printf '%s' "${got}" | jq -e '.attributes == {}' >/dev/null || fail "strip must tolerate missing attributes"
+pass "strip TE attrs (E2E non-TE stack)"
+
 # Passwords/secrets with quotes must round-trip through jq --arg (TA-71).
 weird_pass='p"ass\word'
 user_json="$(
@@ -70,5 +89,16 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 grep -q 'jq -n' "${ROOT}/keycloak.sh" || fail "keycloak.sh must build JSON with jq -n"
 grep -q 'COMMON_USER_ATTRIBUTES' "${ROOT}/keycloak.sh" && fail "keycloak.sh must not shell-concat COMMON_USER_ATTRIBUTES" || true
 pass "keycloak.sh uses jq for secret JSON"
+
+# TE is gated on KC_STANDARD_TOKEN_EXCHANGE; client creation must not hard-code it.
+grep -q 'KC_STANDARD_TOKEN_EXCHANGE="${KC_STANDARD_TOKEN_EXCHANGE:-true}"' "${ROOT}/keycloak.sh" \
+  || fail "keycloak.sh must default KC_STANDARD_TOKEN_EXCHANGE to true"
+grep -q 'if \[ "${KC_STANDARD_TOKEN_EXCHANGE}" = "true" \]; then' "${ROOT}/keycloak.sh" \
+  || fail "keycloak.sh must branch on KC_STANDARD_TOKEN_EXCHANGE"
+[[ "$(grep -c '"standard.token.exchange.enabled": "true"' "${ROOT}/keycloak.sh")" == "1" ]] \
+  || fail "standard.token.exchange.enabled must only appear in inject_standard_token_exchange_attrs"
+grep -q '^ensure_nextcloud_ropc_audience "${NC_CLIENT_UUID}"' "${ROOT}/keycloak.sh" \
+  || fail "keycloak.sh must provision ROPC + nextcloud audience (E2E harness, not tests)"
+pass "keycloak.sh TE gated + ROPC audience provisioned"
 
 echo "[PASS] keycloak-te"

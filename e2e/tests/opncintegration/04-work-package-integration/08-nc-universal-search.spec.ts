@@ -42,7 +42,7 @@ test.describe('Work Package Integration - Nextcloud Universal Search', dualSetup
 
       logInfo('TC-2249', 'Setup: preparing integration user %s', user.username);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
         workPackageId = await createIsolatedDemoWorkPackage('NC universal search');
         searchQuery = String(workPackageId);
       } catch (error: unknown) {

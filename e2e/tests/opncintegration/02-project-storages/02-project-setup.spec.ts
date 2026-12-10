@@ -1,13 +1,18 @@
-import { test, expect, openProjectUrl, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
+import {
+  test,
+  expect,
+  openProjectUrl,
+  dualSetupTags,
+  skipUnlessSetupMethod,
+  skipUnlessAmpf,
+  isSetupMethod,
+} from '../../base-test';
 import { OpenProjectProjectListPage } from '../../../pageobjects/openproject';
 import { deleteProject, ensureProjectHasNextcloudStorage } from '../../../utils/test-helpers';
 import { logInfo, logWarn } from '../../../utils/logger';
 import {
-  captureAliceAdminStatus,
   dualSetupSquashCase,
-  isOauth2Setup,
   loginOpenProjectAsStorageAdmin,
-  restoreAliceAdminStatus,
 } from '../shared';
 
 const squash = dualSetupSquashCase(
@@ -19,18 +24,12 @@ const squash = dualSetupSquashCase(
 test.describe('Project Setup', dualSetupTags, () => {
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
   // Copy + AMPF folder provisioning needs more than the default 30s.
   test.describe.configure({ timeout: 90_000 });
 
   let copiedProjectIdentifier = '';
-
-  test.beforeAll(async () => {
-    if (!isSetupMethod('sso-external', 'oauth2')) return;
-    if (!isOauth2Setup()) {
-      await captureAliceAdminStatus();
-    }
-  });
 
   test(
     squash.title,
@@ -89,9 +88,6 @@ test.describe('Project Setup', dualSetupTags, () => {
       } catch (err: unknown) {
         logWarn('[Cleanup] Failed to delete project "%s":', copiedProjectIdentifier, err);
       }
-    }
-    if (!isOauth2Setup()) {
-      await restoreAliceAdminStatus();
     }
   });
 });

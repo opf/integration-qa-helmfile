@@ -6,6 +6,8 @@
 {{- /* Missing keycloak.enabled → on for full stack, off for standalone; explicit true wins (op-keycloak). */ -}}
 {{- $keycloakEnabled := dig "keycloak" "enabled" (not $standalone) .Values -}}
 integrationSetupMethod: {{ .Values.integration.setupMethod }}
+integrationSetupProjectFolder: {{ dig "setupProjectFolder" true .Values.integration }}
+integrationSsoTokenExchange: {{ dig "sso" "tokenExchange" true .Values.integration }}
 previewMode: {{ dig "previewMode" false .Values }}
 adminPassword: {{ $adminPassword | quote }}
 userPassword: {{ $userPassword | quote }}

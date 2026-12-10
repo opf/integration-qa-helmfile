@@ -202,11 +202,6 @@ async function updateUserAdminStatus(
   );
 }
 
-export interface EnsureAdminResult {
-  userId: number;
-  updated: boolean;
-}
-
 interface OpenProjectApiRole {
   id: number;
   name: string;
@@ -283,24 +278,6 @@ export async function ensureOpenProjectLocalUser(
 
   logInfo('Created OpenProject user: %s (id=%s)', user.username, created.id);
   return { userId: created.id, created: true };
-}
-
-export async function ensureUserIsAdmin(
-  identifier: string,
-  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
-): Promise<EnsureAdminResult> {
-  const user = await findUserByIdentifier(identifier, credentials);
-
-  if (!user) {
-    throw new Error(`OpenProject user '${identifier}' not found via API`);
-  }
-
-  if (!user.admin) {
-    await updateUserAdminStatus(user.id, true, credentials);
-    return { userId: user.id, updated: true };
-  }
-
-  return { userId: user.id, updated: false };
 }
 
 export async function setUserAdmin(
@@ -530,29 +507,10 @@ async function findNextcloudStorage(
   return storages.find((storage) => storage.name.toLowerCase().includes('nextcloud'));
 }
 
-/** Replace OP storage OAuth client credentials (NC app client id/secret). */
-export async function replaceNextcloudStorageOauthClientCredentials(
-  clientId: string,
-  clientSecret: string,
-  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
-): Promise<void> {
-  const storage = await findNextcloudStorage(credentials);
-  if (!storage) {
-    throw new Error('No Nextcloud file storage found to update OAuth credentials');
-  }
-  await apiRequest(`/storages/${storage.id}/oauth_client_credentials`, 'POST', credentials, {
-    clientId,
-    clientSecret,
-  });
-  logInfo(
-    'Replaced Nextcloud storage OAuth client credentials via API (%s…)',
-    clientId.slice(0, 8),
-  );
-}
-
 async function isNextcloudProjectStorageHealthy(
   projectId: number,
-  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+  requireProjectFolder: boolean = testConfig.setupProjectFolder,
 ): Promise<boolean> {
   const nextcloudStorage = await findNextcloudStorage(credentials);
   if (!nextcloudStorage) {
@@ -569,14 +527,8 @@ async function isNextcloudProjectStorageHealthy(
     return false;
   }
 
-  const projectFolderHref = linkedStorage._links.projectFolder?.href;
-  if (projectFolderHref) {
-    return true;
-  }
-
-  // oauth2 AMPF often leaves projectFolder unset until a later sync; linked storage
-  // is enough for Files-tab flows (WebDAV seeds MKCOL the project path themselves).
-  return testConfig.setupMethod === 'oauth2';
+  // AMPF stacks are healthy only once the product registered the project folder.
+  return !requireProjectFolder || Boolean(linkedStorage._links.projectFolder?.href);
 }
 
 export async function waitForNextcloudStorageHealthy(
@@ -585,11 +537,13 @@ export async function waitForNextcloudStorageHealthy(
     timeoutMs?: number;
     pollIntervalMs?: number;
     credentials?: AdminCredentials;
+    requireProjectFolder?: boolean;
   } = {}
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 180_000;
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const credentials = options.credentials ?? DEFAULT_ADMIN_CREDENTIALS;
+  const requireProjectFolder = options.requireProjectFolder ?? testConfig.setupProjectFolder;
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
@@ -600,7 +554,7 @@ export async function waitForNextcloudStorageHealthy(
       );
     }
 
-    if (await isNextcloudProjectStorageHealthy(project.id, credentials)) {
+    if (await isNextcloudProjectStorageHealthy(project.id, credentials, requireProjectFolder)) {
       return;
     }
 

@@ -400,6 +400,8 @@ jobs:
           PULLPREVIEW_LOGGER_LEVEL: INFO
           OPENPROJECT_ENTERPRISE_TOKEN: ${{ steps.enterprise_token.outputs.token }}
           INTEGRATION_SETUP_METHOD: ${{ github.event.inputs.setup_method }}
+          # E2E runs against the customer-minimal stack (no Keycloak token exchange).
+          SSO_TOKEN_EXCHANGE: "false"
           OPENPROJECT_VERSION: ${{ github.event.inputs.openproject_version }}
           OPENPROJECT_BRANCH: ${{ github.event.inputs.openproject_branch }}
           NEXTCLOUD_VERSION: ${{ github.event.inputs.nextcloud_version }}
@@ -677,7 +679,6 @@ jobs:
       E2E_OLIVER_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       E2E_BOB_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       E2E_FILES_AUTH_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
-      E2E_OP_NC_SERVICE_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       MCP_OAUTH_TOKEN: ${{ secrets.PULLPREVIEW_MCP_TOKEN }}
     steps:
       - name: Checkout
