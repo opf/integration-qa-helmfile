@@ -65,7 +65,7 @@ function cutHint(kind, ms, testTitle) {
   }
   if (/OP storage settings|OP WP Files tab/.test(kind)) {
     hints.push(
-      'Storage/Files OAuth bootstrap — skip for ecosystem-only specs; use waitForNextcloudStorageHealthy + ensureOauth2AmpfWebDavAccess APIs.',
+      'Storage/Files OAuth bootstrap — skip for ecosystem-only specs; use prepareIntegrationUserForDemoStorage / waitForNextcloudStorageHealthy.',
     );
   }
   if (/NC personal OP settings/.test(kind) && /Universal Search|Header|Dashboard|Widget|Smart|Personal Settings/.test(testTitle)) {

@@ -14,6 +14,19 @@ integration:
   #   - sso-external
   ############################################
   setupMethod: 'oauth2'
+  ############################################
+  # Automatically managed project folders     #
+  # (AMPF) enabled by the setup job.          #
+  ############################################
+  setupProjectFolder: true
+  sso:
+    ##########################################################
+    # Keycloak token exchange for sso-external storage auth.   #
+    # On for manual/local stacks (fully configured setup).    #
+    # E2E deploys set false (customer-minimal; CI sets it via #
+    # SSO_TOKEN_EXCHANGE, local E2E via override.yaml).       #
+    ##########################################################
+    tokenExchange: true
   oidcClients:
     nextcloud:
       id: nextcloud

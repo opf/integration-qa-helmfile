@@ -3,11 +3,14 @@ environment:
   OPENPROJECT_LOG__LEVEL: info
   OPENPROJECT_EDITION: standard
   OPENPROJECT_DEV_EXTRA_HOSTS: {{ .Values.openproject.host }}
+  # Test harness only: E2E API helpers authenticate with global basic auth.
   OPENPROJECT_APIV3__ENABLE__BASIC__AUTH: 'true'
   OPENPROJECT_AUTHENTICATION_GLOBAL__BASIC__AUTH_USER: 'admin'
   OPENPROJECT_AUTHENTICATION_GLOBAL__BASIC__AUTH_PASSWORD: {{ .Values.adminPassword | default "admin" | quote }}
   OPENPROJECT_DISABLE__SECRET_KEY_BASE__CHECK: 'true'
-  OPENPROJECT_SSRF_PROTECTION_IP_ALLOWLIST: '0.0.0.0/0,::0/0'
+  # Stack hosts resolve to private IPs (k3d LAN host-alias, pod/service CIDRs, PullPreview node IP).
+  # Loopback, link-local (cloud metadata) and other reserved ranges stay SSRF-blocked.
+  OPENPROJECT_SSRF_PROTECTION_IP_ALLOWLIST: '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'
   OPENPROJECT_DEFAULT__LANGUAGE: en
   OPENPROJECT_ONBOARDING__ENABLED: false
   # Avoid /?first_time_user=true so EnjoyHint onboarding never starts for first logins.

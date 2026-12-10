@@ -1,4 +1,4 @@
-import { test, expect, oauth2Tags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, oauth2Tags, skipUnlessSetupMethod, skipUnlessAmpf } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   NextcloudLoginPage,
@@ -6,25 +6,15 @@ import {
   NextcloudFilesPage,
 } from '../../../pageobjects/nextcloud';
 import { OLIVER_OAUTH_USER } from '../../../utils/test-users';
-import {
-  ensureNextcloudLocalUser,
-  ensureOauth2AmpfWebDavAccess,
-} from '../../../utils/nextcloud-api';
-import {
-  ensureOpenProjectLocalUser,
-  ensureUserIsProjectMember,
-} from '../../../utils/openproject-api';
-import { ensureProjectHasNextcloudStorage } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
-import { ampProjectFolder, ensureOliverConnectedViaNextcloudPersonalSettings } from '../shared';
-
-const DEMO_PROJECT = 'demo-project';
+import { ampProjectFolder, prepareIntegrationUserForDemoStorage } from '../shared';
 
 test.describe('Teardown & Disconnect - OAuth2 Account Disconnection', oauth2Tags, () => {
   test.describe.configure({ timeout: 300_000, lock: 'oliver-oauth' });
   test.beforeEach(() => {
     skipUnlessSetupMethod('oauth2');
+    skipUnlessAmpf();
   });
 
   test(
@@ -35,19 +25,10 @@ test.describe('Teardown & Disconnect - OAuth2 Account Disconnection', oauth2Tags
       const personalSettingsPage = new NextcloudPersonalSettingsPage(page);
       const filesPage = new NextcloudFilesPage(page);
 
-      // Prerequisites: Oliver connected NC→OP so disconnect has effect; Demo storage linked.
-      logInfo('TC-2162', 'Setup: provisioning Oliver Oauth and ensuring NC→OP connected');
+      // Prerequisites: Oliver connected (NC→OP + OP→NC) and AMPF folder visible for step 4.
+      logInfo('TC-2162', 'Setup: prepareIntegrationUserForDemoStorage (AMPF)');
       try {
-        await ensureOpenProjectLocalUser(OLIVER_OAUTH_USER);
-        await ensureUserIsProjectMember(OLIVER_OAUTH_USER.username, DEMO_PROJECT, 'Member');
-        await ensureNextcloudLocalUser(OLIVER_OAUTH_USER);
-        await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
-        // AMPF team folder must be visible so step 4 can Link-to-WP after disconnect.
-        await ensureOauth2AmpfWebDavAccess(OLIVER_OAUTH_USER, {
-          projectFolder: ampProjectFolder,
-        });
-        await ensureOliverConnectedViaNextcloudPersonalSettings(page);
-        await page.context().clearCookies();
+        await prepareIntegrationUserForDemoStorage(page);
       } catch (error: unknown) {
         logError('TC-2162', 'Setup failed:', getErrorMessage(error));
         throw error;
@@ -75,7 +56,8 @@ test.describe('Teardown & Disconnect - OAuth2 Account Disconnection', oauth2Tags
         await personalSettingsPage.disconnectOpenProject();
         await expect(
           personalSettingsPage.getLocator('ncPersonalSettingsConnectButton').first(),
-        ).toBeVisible();
+        ).toBeVisible({ timeout: 15000 });
+        expect(await personalSettingsPage.isConnected(500)).toBe(false);
       });
 
       await test.step(

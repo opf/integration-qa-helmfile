@@ -235,7 +235,23 @@ export class OpenProjectAdminStoragesPage extends OpenProjectBasePage {
     await selectedToken.waitFor({ state: 'visible', timeout: 10000 });
   }
 
+  /** AMPF side-panel Error label + reason (NEX-738-class); empty when Healthy. */
+  async readAmpfSyncError(): Promise<string | null> {
+    const label = this.getLocator('storageAmpfErrorLabel').first();
+    if (!(await label.isVisible({ timeout: 1500 }).catch(() => false))) {
+      return null;
+    }
+    const reason =
+      (await this.getLocator('storageAmpfErrorMessage').first().textContent().catch(() => ''))?.trim() ??
+      '';
+    return reason || 'Error';
+  }
+
   async expectHealthyStatusPill(): Promise<void> {
+    const ampfError = await this.readAmpfSyncError();
+    if (ampfError) {
+      throw new Error(`AMPF sync Error: ${ampfError}`);
+    }
     const pill = this.getLocator('storageHealthPill').first();
     await pill.waitFor({ state: 'visible', timeout: 15000 });
   }
@@ -258,7 +274,7 @@ export class OpenProjectAdminStoragesPage extends OpenProjectBasePage {
    * Sync now queues perform_later and turbo-streams "Synchronization queued"; the page does
    * not live-update when the job finishes. Reload until Last sync text changes, or — when the
    * UI stamp is minute-precision and unchanged — until Healthy + Sync now after a short settle
-   * (jobs typically finish in ~1–2s).
+   * (jobs typically finish in ~1–2s). AMPF Error fails immediately with the product reason.
    */
   async waitForAmpfSyncSettled(
     checkedAtBefore: string,
@@ -278,6 +294,11 @@ export class OpenProjectAdminStoragesPage extends OpenProjectBasePage {
           await this.page
             .waitForURL(/\/admin\/settings\/storages\/\d+/, { timeout: 15000 })
             .catch(() => undefined);
+
+          const ampfError = await this.readAmpfSyncError();
+          if (ampfError) {
+            throw new Error(`AMPF sync Error: ${ampfError}`);
+          }
 
           const checkedAt =
             (await this.getLocator('storageHealthCheckedAt')

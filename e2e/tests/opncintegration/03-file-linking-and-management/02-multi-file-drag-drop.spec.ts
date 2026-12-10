@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   OpenProjectWorkPackageFilesTab,
@@ -12,8 +12,6 @@ import {
   integrationBrowserUser,
   isOauth2Setup,
   prepareIntegrationUserForDemoStorage,
-  captureAliceAdminStatus,
-  restoreAliceAdminStatus,
 } from '../shared';
 import { deleteWorkPackageFileLinksByName } from '../../../utils/openproject-api';
 import { deleteUploadedTestFile } from '../../../utils/test-helpers';
@@ -32,13 +30,11 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
 
   test.beforeAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    if (!isOauth2Setup()) {
-      await captureAliceAdminStatus();
-    }
     workPackageId = await createIsolatedDemoWorkPackage('Multi-file drag-drop');
   });
 
@@ -66,9 +62,6 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
     await cleanupMultiUploadArtifacts();
     await deleteIsolatedDemoWorkPackage(workPackageId);
     workPackageId = undefined;
-    if (!isOauth2Setup()) {
-      await restoreAliceAdminStatus();
-    }
   });
 
   test(

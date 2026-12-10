@@ -1,9 +1,7 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
 import {
-  denyAmpfProjectFolderAccess,
-  ensureAmpfWebDavAccess,
   waitForAmpfFolderHiddenFromUser,
   waitForAmpfFolderVisibleToUser,
 } from '../../../utils/nextcloud-api';
@@ -31,6 +29,7 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
 
   test(
@@ -54,7 +53,6 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
         }
         await ensureUserIsProjectMember(bob.username, DEMO_PROJECT, 'Member');
         await ensureAmpfStorageSynced(page);
-        await ensureAmpfWebDavAccess(bob, { projectFolder: ampProjectFolder });
         await waitForAmpfFolderVisibleToUser(bob, {
           projectFolder: ampProjectFolder,
         });
@@ -81,8 +79,6 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
         async () => {
           logInfo('TC-2270', 'Step 2: Running AMPF sync then waiting for folder hidden');
           await ensureAmpfStorageSynced(page);
-          // Mirror addition: Sync now may leave OIDC ACL intact — revoke by resolved NC id.
-          await denyAmpfProjectFolderAccess(bob, { projectFolder: ampProjectFolder });
           await waitForAmpfFolderHiddenFromUser(bob, {
             projectFolder: ampProjectFolder,
           });

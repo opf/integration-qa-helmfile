@@ -82,6 +82,20 @@ if ! printf '%s\n' "${opkc_render}" | grep -F 'name: kc-postgresql' >/dev/null; 
 fi
 STACK_PROFILE=op-keycloak "${helmfile_common[@]}" -l "name=keycloak" template --skip-deps >/dev/null
 
+echo "[validate-pullpreview] SSO_TOKEN_EXCHANGE toggles setup-job + Keycloak env (default true, E2E false)"
+assert_te_env() {
+  local expected="$1" release="$2" env_name="$3" rendered
+  rendered="$(SSO_TOKEN_EXCHANGE="${4:-}" "${helmfile_common[@]}" -l "name=${release}" template --skip-deps)"
+  if ! printf '%s\n' "${rendered}" | grep -A1 -F "name: ${env_name}" | grep -F "value: \"${expected}\"" >/dev/null; then
+    echo "[validate-pullpreview] FAIL: ${release} ${env_name} expected ${expected}" >&2
+    exit 1
+  fi
+}
+assert_te_env true opnc-setup-job SSO_TOKEN_EXCHANGE
+assert_te_env true keycloak KC_STANDARD_TOKEN_EXCHANGE
+assert_te_env false opnc-setup-job SSO_TOKEN_EXCHANGE false
+assert_te_env false keycloak KC_STANDARD_TOKEN_EXCHANGE false
+
 echo "[validate-pullpreview] development DB name must quote openproject_dev (deploy-dev)"
 # values/integration.gotmpl is helmfile-rendered; catch the closed-quote-before-_dev regression in source.
 if grep -E 'database: \{\{ .Values.openproject.postgresql.database \| quote \}\}\{\{ if' values/integration.gotmpl >/dev/null; then

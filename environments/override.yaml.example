@@ -15,6 +15,12 @@
 #     enabled: false
 # Standalone + Keycloak SSO (no Nextcloud): also set keycloak.enabled: true
 
+# E2E runs on sso-external (customer-minimal, no Keycloak token exchange):
+#   integration:
+#     setupMethod: 'sso-external'
+#     sso:
+#       tokenExchange: false   # default true = manual setup with TE fully configured
+
 # Squash TM (optional; off by default).
 #   squashtm:
 #     enabled: true

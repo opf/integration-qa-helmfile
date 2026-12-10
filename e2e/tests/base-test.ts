@@ -116,6 +116,11 @@ export function skipUnlessSetupMethod(...allowed: SetupMethod[]): void {
   );
 }
 
+/** Skip AMPF-specific tests when the stack was deployed with integration.setupProjectFolder=false. */
+export function skipUnlessAmpf(): void {
+  test.skip(!testConfig.setupProjectFolder, 'Requires integration.setupProjectFolder=true (AMPF)');
+}
+
 test.beforeEach(async ({ page }, testInfo) => {
   const versions = [
     { type: 'openproject_version', description: `OpenProject: ${testConfig.openproject.version}` },

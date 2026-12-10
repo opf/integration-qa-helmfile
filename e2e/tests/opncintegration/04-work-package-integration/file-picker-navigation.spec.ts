@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf, isSetupMethod } from '../../base-test';
 import {
   OpenProjectWorkPackageFilesTab,
   OpenProjectFilePickerModal,
@@ -36,6 +36,7 @@ test.describe('Work Package Integration - File Picker Navigation', dualSetupTags
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
 
   test.afterAll(async () => {

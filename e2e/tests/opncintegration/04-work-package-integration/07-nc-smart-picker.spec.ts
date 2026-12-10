@@ -57,7 +57,7 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
 
       logInfo('TC-2248', 'Setup: preparing user and uploading Text document %s', docName);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
         workPackageId = await createIsolatedDemoWorkPackage('NC smart picker');
         searchQuery = String(workPackageId);
         await uploadNextcloudFile(docName, DOC_BODY, user);

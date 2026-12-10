@@ -6,6 +6,7 @@ auth:
 hostname: {{ .Values.keycloak.host | quote }}
 realm:
   name: {{ .Values.keycloak.realm.name | quote }}
+standardTokenExchange: {{ dig "sso" "tokenExchange" true .Values.integration }}
 postgresql:
   host: {{ dig "postgresql" "host" "kc-postgresql" .Values.keycloak | quote }}
   username: keycloak

@@ -10,30 +10,6 @@ import type { TestUser } from './test-users';
 
 const OPENPROJECT_NC_GROUP = 'OpenProject';
 const DEFAULT_AMPF_PROJECT_FOLDER = 'Demo project (1)';
-/** Groupfolders ACL bits: read=1, update=2, create=4, delete=8, share=16. */
-const GF_ACL_READ = 1;
-const GF_ACL_READ_WRITE_CREATE_DELETE = 1 + 2 + 4 + 8;
-const GF_ACL_MASK_ALL = 31;
-const isPullPreviewEnv = (): boolean =>
-  (process.env.E2E_ENV || process.env.ENV || 'local').toLowerCase() === 'pullpreview';
-
-/** NC service account that owns the Team Folder (manage ACL); password set via OCS in tests. */
-const OPENPROJECT_NC_SERVICE_USER: TestUser = {
-  username: 'OpenProject',
-  password: (() => {
-    const fromEnv = process.env.E2E_OP_NC_SERVICE_PASS || process.env.E2E_USER_PASS;
-    if (fromEnv && fromEnv.trim()) {
-      return fromEnv;
-    }
-    if (isPullPreviewEnv()) {
-      throw new Error(
-        'Missing E2E_OP_NC_SERVICE_PASS (or E2E_USER_PASS) for PullPreview; refuse local default.',
-      );
-    }
-    return 'OpNcService-Test-1234!';
-  })(),
-};
-
 const KC_REALM = process.env.E2E_KC_REALM || 'opnc';
 const KC_NC_CLIENT_ID = process.env.E2E_KC_NC_CLIENT_ID || 'nextcloud';
 let cachedNcClientSecret: string | undefined;
@@ -122,112 +98,51 @@ async function getNextcloudKeycloakClientId(
   return ncClient.id;
 }
 
-async function ensureDirectAccessGrants(
-  kcHost: string,
-  kcAdminToken: string,
-  clientUuid: string,
-): Promise<void> {
-  const fullResponse = await tlsFetch(
-    `https://${kcHost}/admin/realms/${KC_REALM}/clients/${clientUuid}`,
-    {
-      headers: { authorization: `Bearer ${kcAdminToken}` },
-    },
-  );
-  if (!fullResponse.ok) {
-    throw new Error(
-      `Keycloak get client failed: HTTP ${fullResponse.status} ${fullResponse.statusText}`,
-    );
-  }
-  const fullClient = (await fullResponse.json()) as Record<string, unknown> & {
-    directAccessGrantsEnabled?: boolean;
-  };
-  if (fullClient.directAccessGrantsEnabled === true) {
-    return;
-  }
-  fullClient.directAccessGrantsEnabled = true;
-  const putResponse = await tlsFetch(
-    `https://${kcHost}/admin/realms/${KC_REALM}/clients/${clientUuid}`,
-    {
-      method: 'PUT',
-      headers: {
-        authorization: `Bearer ${kcAdminToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(fullClient),
-    },
-  );
-  if (!putResponse.ok) {
-    const text = await putResponse.text();
-    logWarn(
-      `Failed to enable direct access grants on Keycloak client: HTTP ${putResponse.status} - ${text}`,
-    );
-    throw new Error(
-      `Failed to enable direct access grants: HTTP ${putResponse.status}`,
-    );
-  }
-}
-
 /**
- * NC user_oidc SelfEncodedValidator requires access-token `aud` to include the
- * NC client id. Keycloak ROPC tokens often only set `azp` — add an audience mapper.
+ * E2E WebDAV harness needs ROPC on the nextcloud client and `aud=nextcloud` on its tokens
+ * (NC user_oidc rejects azp-only tokens). keycloak.sh provisions both; this only checks.
  */
-async function ensureNextcloudAudienceMapper(
+async function assertNextcloudRopcAudience(
   kcHost: string,
   kcAdminToken: string,
   clientUuid: string,
 ): Promise<void> {
-  const listResponse = await tlsFetch(
-    `https://${kcHost}/admin/realms/${KC_REALM}/clients/${clientUuid}/protocol-mappers/models`,
-    {
-      headers: { authorization: `Bearer ${kcAdminToken}` },
-    },
+  const clientResponse = await tlsFetch(
+    `https://${kcHost}/admin/realms/${KC_REALM}/clients/${clientUuid}`,
+    { headers: { authorization: `Bearer ${kcAdminToken}` } },
   );
-  if (!listResponse.ok) {
+  if (!clientResponse.ok) {
     throw new Error(
-      `Keycloak list protocol mappers failed: HTTP ${listResponse.status} ${listResponse.statusText}`,
+      `Keycloak get client failed: HTTP ${clientResponse.status} ${clientResponse.statusText}`,
     );
   }
-  const mappers = (await listResponse.json()) as KeycloakProtocolMapper[];
-  const existing = mappers.find(
+  const client = (await clientResponse.json()) as KeycloakClient;
+  if (client.directAccessGrantsEnabled !== true) {
+    throw new Error(
+      `Keycloak client '${KC_NC_CLIENT_ID}' has direct access grants disabled (keycloak.sh must enable them)`,
+    );
+  }
+  const mappersResponse = await tlsFetch(
+    `https://${kcHost}/admin/realms/${KC_REALM}/clients/${clientUuid}/protocol-mappers/models`,
+    { headers: { authorization: `Bearer ${kcAdminToken}` } },
+  );
+  if (!mappersResponse.ok) {
+    throw new Error(
+      `Keycloak list protocol mappers failed: HTTP ${mappersResponse.status} ${mappersResponse.statusText}`,
+    );
+  }
+  const mappers = (await mappersResponse.json()) as KeycloakProtocolMapper[];
+  const hasAudience = mappers.some(
     (m) =>
       m.protocolMapper === 'oidc-audience-mapper' &&
       (m.config?.['included.client.audience'] === KC_NC_CLIENT_ID ||
         m.name === 'audience-nextcloud'),
   );
-  if (existing) {
-    logInfo('Keycloak nextcloud client already has audience mapper');
-    return;
-  }
-
-  const createResponse = await tlsFetch(
-    `https://${kcHost}/admin/realms/${KC_REALM}/clients/${clientUuid}/protocol-mappers/models`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${kcAdminToken}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        name: 'audience-nextcloud',
-        protocol: 'openid-connect',
-        protocolMapper: 'oidc-audience-mapper',
-        consentRequired: false,
-        config: {
-          'included.client.audience': KC_NC_CLIENT_ID,
-          'id.token.claim': 'false',
-          'access.token.claim': 'true',
-          'introspection.token.claim': 'true',
-        },
-      }),
-    },
-  );
-  if (!createResponse.ok && createResponse.status !== 409) {
-    const text = await createResponse.text();
+  if (!hasAudience) {
     throw new Error(
-      `Failed to create Keycloak audience mapper: HTTP ${createResponse.status} - ${text}`,
+      `Keycloak client '${KC_NC_CLIENT_ID}' has no nextcloud audience mapper (keycloak.sh must add it)`,
     );
   }
-  logInfo('Added Keycloak audience mapper for nextcloud access tokens');
 }
 
 async function resolveNextcloudClientSecret(kcHost: string): Promise<string> {
@@ -562,7 +477,7 @@ async function withWebDavAuth(
     return { ncHost, userId, authorization };
   }
 
-  // SSO: Keycloak ROPC Bearer (requires audience mapper + direct access grants from global-setup).
+  // SSO: Keycloak ROPC Bearer (keycloak.sh provisions direct access grants + audience mapper).
   const authorization = `Bearer ${await getKeycloakTokenForUser(hosts.keycloak, user)}`;
   const host = resolveHostname(ncHost) || ncHost;
   const probe = await tlsFetch(`https://${host}/ocs/v1.php/cloud/user?format=json`, {
@@ -815,349 +730,6 @@ export async function ensureNextcloudLocalUser(
 }
 
 /**
- * Idempotently add a Nextcloud user to a group (admin OCS).
- * Used so oauth2 local users can see the OpenProject Team Folder mount.
- */
-export async function ensureNextcloudUserInGroup(
-  username: string,
-  groupId: string,
-  admin: TestUser = NC_ADMIN_USER,
-): Promise<void> {
-  const hosts = resolveHosts(resolveEnvName());
-  const auth = buildNextcloudBasicAuth(admin);
-  const body = new URLSearchParams({ groupid: groupId });
-  const response = await tlsFetch(
-    `https://${hosts.nextcloud}/ocs/v1.php/cloud/users/${encodeURIComponent(username)}/groups?format=json`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: `Basic ${auth}`,
-        'OCS-APIRequest': 'true',
-        accept: 'application/json',
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    },
-  );
-  const text = await response.text();
-  let statusCode: number | undefined;
-  try {
-    const data = JSON.parse(text) as { ocs?: { meta?: NextcloudOcsMeta } };
-    statusCode = data.ocs?.meta?.statuscode;
-  } catch (error: unknown) {
-    logWarn('Nextcloud add-to-group response was not JSON: %s', getErrorMessage(error));
-  }
-  // 100 success; 102 already in group
-  if (statusCode === 100 || statusCode === 102) {
-    logInfo('Nextcloud user %s is in group %s', username, groupId);
-    return;
-  }
-  throw new Error(
-    `Nextcloud OCS add user to group failed for '${username}' → '${groupId}': HTTP ${response.status} statuscode=${statusCode} - ${text}`,
-  );
-}
-
-const DEFAULT_AMPF_FOLDER_ID = '1';
-
-/** Resolve Team Folder id for mount point "OpenProject" (ids change after recreate). */
-export async function resolveOpenProjectGroupfolderId(
-  admin: TestUser = NC_ADMIN_USER,
-): Promise<string> {
-  const hosts = resolveHosts(resolveEnvName());
-  const ncHost = resolveHostname(hosts.nextcloud) || hosts.nextcloud;
-  const auth = `Basic ${buildNextcloudBasicAuth(admin)}`;
-  const response = await tlsFetch(
-    `https://${ncHost}/apps/groupfolders/folders?format=json`,
-    {
-      headers: {
-        authorization: auth,
-        'OCS-APIRequest': 'true',
-        accept: 'application/json',
-      },
-    },
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`Failed to list groupfolders: HTTP ${response.status} - ${text}`);
-  }
-  const data = JSON.parse(text) as {
-    ocs?: { data?: Record<string, { id?: number | string; mount_point?: string }> };
-  };
-  const folders = data.ocs?.data ?? {};
-  for (const folder of Object.values(folders)) {
-    if (folder?.mount_point === OPENPROJECT_NC_GROUP && folder.id != null) {
-      return String(folder.id);
-    }
-  }
-  logWarn('OpenProject groupfolder not found; falling back to id %s', DEFAULT_AMPF_FOLDER_ID);
-  return DEFAULT_AMPF_FOLDER_ID;
-}
-
-/**
- * Ensure NC admin can see the Team Folder mount and manage advanced ACLs.
- * Integration app typically grants manageACL only to the OpenProject service user.
- */
-async function ensureAdminCanManageGroupfolderAcl(
-  folderId?: string,
-  admin: TestUser = NC_ADMIN_USER,
-): Promise<void> {
-  folderId = folderId ?? (await resolveOpenProjectGroupfolderId(admin));
-  await ensureNextcloudUserInGroup(admin.username, OPENPROJECT_NC_GROUP);
-  const hosts = resolveHosts(resolveEnvName());
-  const ncHost = resolveHostname(hosts.nextcloud) || hosts.nextcloud;
-  const auth = `Basic ${buildNextcloudBasicAuth(admin)}`;
-  const body = new URLSearchParams({
-    mappingType: 'user',
-    mappingId: admin.username,
-    manageAcl: '1',
-  });
-  const response = await tlsFetch(
-    `https://${ncHost}/apps/groupfolders/folders/${encodeURIComponent(folderId)}/manageACL?format=json`,
-    {
-      method: 'POST',
-      headers: {
-        authorization: auth,
-        'OCS-APIRequest': 'true',
-        accept: 'application/json',
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    },
-  );
-  const text = await response.text();
-  // Duplicate manage row is fine (already granted).
-  if (response.ok || /duplicate key|already exists/i.test(text)) {
-    return;
-  }
-  let statusCode: number | undefined;
-  try {
-    const data = JSON.parse(text) as { ocs?: { meta?: NextcloudOcsMeta } };
-    statusCode = data.ocs?.meta?.statuscode;
-  } catch {
-    // non-JSON
-  }
-  if (statusCode === 100) {
-    return;
-  }
-  throw new Error(
-    `Failed to grant groupfolders manageACL to ${admin.username}: HTTP ${response.status} - ${text}`,
-  );
-}
-
-/**
- * Ensure the Nextcloud "OpenProject" service user has a known password for WebDAV ACL/MKCOL.
- * Admin cannot MKCOL inside the Team Folder; the service user (manage ACL) can.
- */
-async function ensureOpenProjectNcServiceUser(): Promise<TestUser> {
-  const hosts = resolveHosts(resolveEnvName());
-  const ncHost = resolveHostname(hosts.nextcloud) || hosts.nextcloud;
-  const adminAuth = `Basic ${buildNextcloudBasicAuth(NC_ADMIN_USER)}`;
-  const body = new URLSearchParams({
-    key: 'password',
-    value: OPENPROJECT_NC_SERVICE_USER.password,
-  });
-  const response = await tlsFetch(
-    `https://${ncHost}/ocs/v1.php/cloud/users/${encodeURIComponent(OPENPROJECT_NC_SERVICE_USER.username)}?format=json`,
-    {
-      method: 'PUT',
-      headers: {
-        authorization: adminAuth,
-        'OCS-APIRequest': 'true',
-        accept: 'application/json',
-        'content-type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    },
-  );
-  const text = await response.text();
-  let statusCode: number | undefined;
-  try {
-    const data = JSON.parse(text) as { ocs?: { meta?: NextcloudOcsMeta } };
-    statusCode = data.ocs?.meta?.statuscode;
-  } catch {
-    // non-JSON
-  }
-  if (statusCode !== 100 && statusCode !== 102) {
-    throw new Error(
-      `Failed to set password for NC service user '${OPENPROJECT_NC_SERVICE_USER.username}': HTTP ${response.status} statuscode=${statusCode} - ${text}`,
-    );
-  }
-  return OPENPROJECT_NC_SERVICE_USER;
-}
-
-/**
- * Set advanced ACL for a user on a Groupfolders WebDAV path.
- * Actor must have manage ACL (the OpenProject NC service user).
- */
-async function setGroupfoldersUserAclViaWebDav(
-  webDavRelativePath: string,
-  username: string,
-  permissions: number,
-  actor: TestUser,
-): Promise<void> {
-  const hosts = resolveHosts(resolveEnvName());
-  const ncHost = resolveHostname(hosts.nextcloud) || hosts.nextcloud;
-  const auth = `Basic ${buildNextcloudBasicAuth(actor)}`;
-  const actorId = await resolveNextcloudUserId(ncHost, auth, actor.username);
-  const body = `<?xml version="1.0"?>
-<d:propertyupdate xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
-  <d:set>
-    <d:prop>
-      <nc:acl-list>
-        <nc:acl>
-          <nc:acl-mapping-type>user</nc:acl-mapping-type>
-          <nc:acl-mapping-id>${username}</nc:acl-mapping-id>
-          <nc:acl-mask>${GF_ACL_MASK_ALL}</nc:acl-mask>
-          <nc:acl-permissions>${permissions}</nc:acl-permissions>
-        </nc:acl>
-      </nc:acl-list>
-    </d:prop>
-  </d:set>
-</d:propertyupdate>`;
-
-  const response = await tlsFetch(buildWebDavUrl(ncHost, actorId, webDavRelativePath), {
-    method: 'PROPPATCH',
-    headers: {
-      authorization: auth,
-      'content-type': 'application/xml; charset=utf-8',
-    },
-    body,
-  });
-  if (!response.ok && response.status !== 207) {
-    const text = await response.text();
-    throw new Error(
-      `Failed to set groupfolders ACL for ${username} on '${webDavRelativePath}': HTTP ${response.status} - ${text}`,
-    );
-  }
-}
-
-/**
- * Grant Team Folder mount + project-folder ACL for a user.
- * Uses the resolved NC user id (OIDC users are hashed ids, not Keycloak usernames).
- * oauth2: required because local users are not auto-synced into the OpenProject group.
- * sso-external: Admin Sync now often skips OIDC users until a remote identity exists —
- * call after Sync now so AMPF member-addition/removal WebDAV waiters can observe ACL.
- */
-export async function ensureAmpfWebDavAccess(
-  user: TestUser,
-  options: { projectFolder?: string; folderId?: string } = {},
-): Promise<void> {
-  const projectFolder = options.projectFolder ?? DEFAULT_AMPF_PROJECT_FOLDER;
-  const folderId = options.folderId ?? (await resolveOpenProjectGroupfolderId());
-  const { ncHost, userId } = await withWebDavAuth(user);
-
-  await ensureNextcloudUserInGroup(userId, OPENPROJECT_NC_GROUP);
-  await ensureAdminCanManageGroupfolderAcl(folderId);
-  const serviceUser = await ensureOpenProjectNcServiceUser();
-
-  const serviceAuth = `Basic ${buildNextcloudBasicAuth(serviceUser)}`;
-  const serviceId = await resolveNextcloudUserId(
-    resolveHostname(ncHost) || ncHost,
-    serviceAuth,
-    serviceUser.username,
-  );
-
-  await setGroupfoldersUserAclViaWebDav(
-    OPENPROJECT_NC_GROUP,
-    userId,
-    GF_ACL_READ,
-    serviceUser,
-  );
-
-  const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
-  if (!(await fileExists(resolveHostname(ncHost) || ncHost, serviceId, projectPath, serviceAuth))) {
-    logInfo('Creating AMPF project folder on WebDAV: %s', projectPath);
-    await createFolder(resolveHostname(ncHost) || ncHost, serviceId, projectPath, serviceAuth);
-  }
-
-  await setGroupfoldersUserAclViaWebDav(
-    projectPath,
-    userId,
-    GF_ACL_READ_WRITE_CREATE_DELETE,
-    serviceUser,
-  );
-  logInfo(
-    'Granted AMPF WebDAV access for %s (nc id %s) on %s/%s',
-    user.username,
-    userId,
-    OPENPROJECT_NC_GROUP,
-    projectFolder,
-  );
-}
-
-/**
- * oauth2-only wrapper — local Oliver is not auto-synced into the OpenProject group.
- */
-export async function ensureOauth2AmpfWebDavAccess(
-  user: TestUser,
-  options: { projectFolder?: string; folderId?: string } = {},
-): Promise<void> {
-  if (testConfig.setupMethod !== 'oauth2') {
-    return;
-  }
-  await ensureAmpfWebDavAccess(user, options);
-}
-
-/**
- * Deny AMPF project-folder ACL for a user (permissions=0) while leaving OP membership intact.
- * Used for permission-boundary tests after Files-tab OAuth is connected.
- */
-export async function ensureNextcloudUserNotInGroup(
-  username: string,
-  groupId: string,
-  admin: TestUser = NC_ADMIN_USER,
-): Promise<void> {
-  const hosts = resolveHosts(resolveEnvName());
-  const auth = buildNextcloudBasicAuth(admin);
-  const response = await tlsFetch(
-    `https://${hosts.nextcloud}/ocs/v1.php/cloud/users/${encodeURIComponent(username)}/groups/${encodeURIComponent(groupId)}?format=json`,
-    {
-      method: 'DELETE',
-      headers: {
-        authorization: `Basic ${auth}`,
-        'OCS-APIRequest': 'true',
-        accept: 'application/json',
-      },
-    },
-  );
-  const text = await response.text();
-  let statusCode: number | undefined;
-  try {
-    const data = JSON.parse(text) as { ocs?: { meta?: NextcloudOcsMeta } };
-    statusCode = data.ocs?.meta?.statuscode;
-  } catch (error: unknown) {
-    logWarn('Nextcloud remove-from-group response was not JSON: %s', getErrorMessage(error));
-  }
-  // 100 success; 101/102 not in group / already removed
-  if (statusCode === 100 || statusCode === 101 || statusCode === 102 || response.ok) {
-    logInfo('Nextcloud user %s is not in group %s', username, groupId);
-    return;
-  }
-  throw new Error(
-    `Nextcloud OCS remove user from group failed for '${username}' ← '${groupId}': HTTP ${response.status} statuscode=${statusCode} - ${text}`,
-  );
-}
-
-export async function denyAmpfProjectFolderAccess(
-  user: TestUser,
-  options: { projectFolder?: string; folderId?: string } = {},
-): Promise<void> {
-  const projectFolder = options.projectFolder ?? DEFAULT_AMPF_PROJECT_FOLDER;
-  const folderId = options.folderId ?? (await resolveOpenProjectGroupfolderId());
-  const { userId } = await withWebDavAuth(user);
-
-  await ensureAdminCanManageGroupfolderAcl(folderId);
-  const serviceUser = await ensureOpenProjectNcServiceUser();
-  const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
-
-  await setGroupfoldersUserAclViaWebDav(projectPath, userId, 0, serviceUser);
-  await setGroupfoldersUserAclViaWebDav(OPENPROJECT_NC_GROUP, userId, 0, serviceUser);
-  // Drop Team Folder mount so OP Files sees unauthorized folder access (not full write UI).
-  await ensureNextcloudUserNotInGroup(userId, OPENPROJECT_NC_GROUP);
-  logInfo('Denied AMPF ACL + group mount for %s (nc id %s) on %s', user.username, userId, projectPath);
-}
-
-/**
  * Poll until the AMPF project folder is visible to the user via WebDAV (member sync settled).
  */
 export async function waitForAmpfFolderVisibleToUser(
@@ -1245,17 +817,15 @@ export async function waitForAmpfFolderHiddenFromUser(
 }
 
 /**
- * Ensure direct access grants are enabled on the Keycloak nextcloud client.
- * This allows password-based token requests (ROPC flow) for Nextcloud users.
- * Should be called once during test setup (e.g. in global-setup.ts).
+ * Verify the Keycloak nextcloud client supports the E2E WebDAV ROPC flow
+ * (provisioned by keycloak.sh; tests never mutate the IdP).
  */
-export async function ensureKeycloakDirectAccessForNextcloud(): Promise<void> {
+export async function verifyKeycloakNextcloudRopc(): Promise<void> {
   const hosts = resolveHosts(resolveEnvName());
   const kcHost = hosts.keycloak;
   const adminToken = await getKeycloakAdminToken(kcHost);
   const clientUuid = await getNextcloudKeycloakClientId(kcHost, adminToken);
-  await ensureDirectAccessGrants(kcHost, adminToken, clientUuid);
-  await ensureNextcloudAudienceMapper(kcHost, adminToken, clientUuid);
+  await assertNextcloudRopcAudience(kcHost, adminToken, clientUuid);
 }
 
 /**

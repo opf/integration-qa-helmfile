@@ -12,7 +12,7 @@ run-name: >-
 on:
   schedule:
     # shortcut: UTC-only cron, revisit if strict year-round 4am Berlin is required
-    - cron: "0 3 * * *"
+    - cron: "0 3 * * 0,3,5"
   workflow_dispatch:
 
 permissions:

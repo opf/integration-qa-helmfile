@@ -209,22 +209,29 @@ export class OpenProjectFilePickerModal extends OpenProjectBasePage {
   /**
    * When AMPF projectFolder is not registered, the picker opens at the user home listing
    * (Documents, OpenProject, …). Walk OpenProject → {projectFolder} to match SSO AMPF root.
-   * No-op when already inside the managed project folder.
+   * Throws when neither the managed folder nor the Team Folder path is reachable.
    */
   async ensureAtAmpfProjectFolder(projectFolder: string): Promise<void> {
+    const breadcrumb = this.getLocator('filesPickerBreadcrumb').filter({ hasText: projectFolder }).first();
+    if (await breadcrumb.isVisible({ timeout: 3000 }).catch(() => false)) {
+      return;
+    }
     const teamFolder = this.getLocator('filesPickerListItem')
       .filter({ hasText: /^OpenProject$/ })
       .first();
     if (!(await teamFolder.isVisible({ timeout: 3000 }).catch(() => false))) {
-      return;
+      throw new Error(
+        `File picker is neither in AMPF folder '${projectFolder}' nor shows the OpenProject Team Folder`,
+      );
     }
     await this.navigateIntoFolder('OpenProject');
     const projectRow = this.getLocator('filesPickerListItem')
       .filter({ hasText: projectFolder })
       .first();
-    if (await projectRow.isVisible({ timeout: 10000 }).catch(() => false)) {
-      await this.navigateIntoFolder(projectFolder);
+    if (!(await projectRow.isVisible({ timeout: 10000 }).catch(() => false))) {
+      throw new Error(`AMPF project folder '${projectFolder}' missing under OpenProject Team Folder`);
     }
+    await this.navigateIntoFolder(projectFolder);
   }
 
   /** Toggle selection of a file row in the link picker. */

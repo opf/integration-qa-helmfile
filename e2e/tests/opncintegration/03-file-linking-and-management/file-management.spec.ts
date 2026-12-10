@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf, isSetupMethod } from '../../base-test';
 import {
   OpenProjectWorkPackageFilesTab,
   OpenProjectFilePickerModal,
@@ -9,8 +9,6 @@ import {
   replacedFileBody,
   ampProjectFolder,
   cleanupCollisionArtifacts,
-  captureAliceAdminStatus,
-  restoreAliceAdminStatus,
   createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
   dualSetupSquashCase,
@@ -63,15 +61,13 @@ test.describe('Files Tab Management', dualSetupTags, () => {
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
 
   let workPackageId: number | undefined;
 
   test.beforeAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    if (!isOauth2Setup()) {
-      await captureAliceAdminStatus();
-    }
     workPackageId = await createIsolatedDemoWorkPackage('Files-tab management');
   });
 
@@ -294,8 +290,5 @@ test.describe('Files Tab Management', dualSetupTags, () => {
     }
     await deleteIsolatedDemoWorkPackage(workPackageId);
     workPackageId = undefined;
-    if (!isOauth2Setup()) {
-      await restoreAliceAdminStatus();
-    }
   });
 });

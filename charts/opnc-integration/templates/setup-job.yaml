@@ -198,6 +198,10 @@ spec:
               value: '{{ include "opnc.keycloakHost" . }}'
             - name: INTEGRATION_APP_SETUP_METHOD
               value: '{{ .Values.integrationSetupMethod }}'
+            - name: SETUP_PROJECT_FOLDER
+              value: {{ .Values.integrationSetupProjectFolder | toString | quote }}
+            - name: SSO_TOKEN_EXCHANGE
+              value: {{ .Values.integrationSsoTokenExchange | toString | quote }}
             - name: INTEGRATION_APP_GIT_BRANCH
               value: {{ $integrationAppGitBranch | quote }}
             - name: OIDC_KEYCLOAK_PROVIDER_NAME

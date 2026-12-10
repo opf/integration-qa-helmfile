@@ -160,6 +160,8 @@ spec:
                   key: oidc-openproject-client-secret
             - name: KC_OPENPROJECT_CLIENT_HOST
               value: {{ .Values.clients.openproject.host | quote }}
+            - name: KC_STANDARD_TOKEN_EXCHANGE
+              value: {{ .Values.standardTokenExchange | toString | quote }}
           volumeMounts:
             - name: entrypoint
               mountPath: /scripts/entrypoint.sh
