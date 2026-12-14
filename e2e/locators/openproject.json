@@ -42,9 +42,9 @@
       "by": "getByRole",
       "value": {
         "role": "heading",
-        "name": "Sign in",
+        "name": "Sign in to OpenProject",
         "options": {
-          "exact": false
+          "exact": true
         }
       }
     },
