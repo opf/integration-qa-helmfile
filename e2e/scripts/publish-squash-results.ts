@@ -81,6 +81,12 @@ const defaultSquashTmUrl = 'https://squashtm.openproject.org/squash';
 const defaultAttachmentMaxBytes = 5 * 1024 * 1024;
 /** Never upload Playwright media/traces to Squash (HTML report keeps them locally). */
 const squashBlockedAttachmentExtensions = new Set(['webm', 'mp4', 'zip']);
+/**
+ * Per-test file attachments default off (empty): base64 media caused HTTP 413 and the
+ * execution paperclip stayed empty when import failed. HTML report stays on GitHub Artifacts.
+ * Opt in with SQUASH_TM_TEST_ATTACHMENT_EXTENSIONS=txt,html,xml,doc,png,...
+ */
+const defaultTestAttachmentExtensions = '';
 
 /** Soft ceiling for POST /import/results body; oversized payloads historically caused HTTP 413. */
 const defaultPayloadWarnBytes = 1 * 1024 * 1024;
@@ -109,7 +115,10 @@ async function main(): Promise<void> {
       '  SQUASH_TM_STRICT_STEP_COUNT    When true, abort if step counts mismatch instead of skipping steps',
       '  SQUASH_TM_DRY_RUN          When true, write payload without publishing',
       '  SQUASH_TM_TEST_ATTACHMENT_EXTENSIONS  Allowed per-test attachment extensions',
-      '                                      (webm/mp4/zip always blocked from Squash)',
+      '                                      (default: empty — no files; use GitHub run',
+      '                                      link in failure_details + suite github-run.txt;',
+      '                                      webm/mp4/zip always blocked from Squash)',
+      '  SQUASH_TM_MAX_FAILURE_SCREENSHOTS    Cap FAILURE screenshots when images allowed',
     ].join('\n'));
     return;
   }
@@ -391,13 +400,24 @@ function summarizePlaywrightTest(
   const lastResult = results[results.length - 1];
   const status = mapPlaywrightStatus(getString(lastResult.status), getString(testObject.status));
   const duration = results.reduce((sum, result) => sum + getNonNegativeNumber(result.duration), 0);
-  const failureDetails = results.flatMap((result) => getFailureDetails(result));
-  let attachments = results.flatMap((result) =>
-    getResultAttachments(result, reportRunDir, attachmentPolicy),
-  );
+  let failureDetails = results.flatMap((result) => getFailureDetails(result));
+  // Import API has no Comments field — put the report link where Squash already shows text.
+  const reportLink = getGithubRunReportHint();
+  if (status === 'FAILURE' && reportLink) {
+    failureDetails = [reportLink, ...failureDetails];
+  }
 
-  if (status === 'FAILURE') {
-    attachments = capFailureScreenshots(attachments, maxFailureScreenshots);
+  let attachments: SquashAttachment[] = [];
+  if (attachmentPolicy.testExtensions.size > 0) {
+    attachments = results.flatMap((result) =>
+      getResultAttachments(result, reportRunDir, attachmentPolicy),
+    );
+    if (status === 'FAILURE') {
+      const screenshotCap =
+        parseNonNegativeInteger(process.env.SQUASH_TM_MAX_FAILURE_SCREENSHOTS) ??
+        maxFailureScreenshots;
+      attachments = capFailureScreenshots(attachments, screenshotCap);
+    }
   }
 
   return {
@@ -567,21 +587,30 @@ function summarizePlaywrightStep(
     }
   }
 
+  // No step file attachments by default (same 413 / empty-paperclip problem as tests).
   const attachments: SquashAttachment[] = [];
-  if (status === 'FAILURE') {
-    const stepTitle = getString(stepObject.title) || 'step';
-    const summary = failureDetails.join('\n\n') || 'Step failed';
-    const textAttachment = createTextAttachment(
-      `${sanitizeAttachmentBaseName(stepTitle)}-failure.txt`,
-      `${stepTitle}\n\n${summary}\n`,
-      attachmentPolicy.testExtensions,
-      attachmentPolicy.maxBytes,
-    );
-    if (textAttachment) attachments.push(textAttachment);
+  if (attachmentPolicy.testExtensions.size > 0) {
+    if (status === 'FAILURE') {
+      const stepTitle = getString(stepObject.title) || 'step';
+      const summary = failureDetails.join('\n\n') || 'Step failed';
+      const textAttachment = createTextAttachment(
+        `${sanitizeAttachmentBaseName(stepTitle)}-failure.txt`,
+        `${stepTitle}\n\n${summary}\n`,
+        attachmentPolicy.testExtensions,
+        attachmentPolicy.maxBytes,
+      );
+      if (textAttachment) attachments.push(textAttachment);
+    }
+    const stepAttachments = getResultAttachments(
+      stepObject,
+      reportRunDir,
+      attachmentPolicy,
+    ).filter((attachment) => {
+      const extension = path.extname(attachment.name).replace('.', '').toLowerCase();
+      return extension !== 'png' && extension !== 'jpg' && extension !== 'jpeg';
+    });
+    attachments.push(...stepAttachments);
   }
-
-  const stepAttachments = getResultAttachments(stepObject, reportRunDir, attachmentPolicy);
-  attachments.push(...stepAttachments);
 
   return {
     status,
@@ -796,46 +825,57 @@ function getSuiteAttachments(
   reportRunDir: string,
   attachmentPolicy: AttachmentPolicy,
 ): SquashAttachment[] {
-  const attachments: SquashAttachment[] = [];
-
-  if (!envFlag('SQUASH_TM_IMPORT_STEPS')) {
-    const junitPath = path.join(reportRunDir, 'junit.xml');
-    const junitAttachment = createFileAttachment(
-      junitPath,
-      'junit.xml',
-      attachmentPolicy.suiteExtensions,
-      attachmentPolicy.maxBytes,
-    );
-    if (junitAttachment) attachments.push(junitAttachment);
-  }
-
+  // Only the tiny run pointer — junit/media stay on GitHub (playwright-report artifact).
+  void reportRunDir;
   const githubRunAttachment = createTextAttachment(
     'github-run.txt',
     getGithubRunSummary(),
     attachmentPolicy.suiteExtensions,
     attachmentPolicy.maxBytes,
   );
-  if (githubRunAttachment) attachments.push(githubRunAttachment);
+  return githubRunAttachment ? [githubRunAttachment] : [];
+}
 
-  return attachments;
+function getGithubRunUrl(): string | undefined {
+  const server = process.env.GITHUB_SERVER_URL;
+  const repo = process.env.GITHUB_REPOSITORY;
+  const runId = process.env.GITHUB_RUN_ID;
+  if (!server || !repo || !runId) return undefined;
+  return `${server}/${repo}/actions/runs/${runId}`;
+}
+
+function getPlaywrightReportArtifactName(): string {
+  const shard = (process.env.SHARD || '').trim();
+  return shard ? `playwright-report-s${shard}` : 'playwright-report';
+}
+
+/** One-liner for failure_details (Comments are not in POST /import/results). */
+function getGithubRunReportHint(): string | undefined {
+  const runUrl = getGithubRunUrl();
+  if (!runUrl) return undefined;
+  return (
+    `Playwright HTML report: ${runUrl} → Artifacts → ${getPlaywrightReportArtifactName()}`
+  );
 }
 
 function getGithubRunSummary(): string {
+  const runUrl = getGithubRunUrl();
+  const artifact = getPlaywrightReportArtifactName();
   const lines = [
+    'OpenProject E2E — debug artifacts live on GitHub, not in Squash attachments.',
+    '',
+    runUrl ? `GitHub run: ${runUrl}` : 'GitHub run: (not a GitHub Actions run)',
+    `Playwright HTML report artifact: ${artifact}`,
+    '',
     `repository=${process.env.GITHUB_REPOSITORY || ''}`,
     `workflow=${process.env.GITHUB_WORKFLOW || ''}`,
     `run_id=${process.env.GITHUB_RUN_ID || ''}`,
     `run_attempt=${process.env.GITHUB_RUN_ATTEMPT || ''}`,
     `sha=${process.env.GITHUB_SHA || ''}`,
     `ref=${process.env.GITHUB_REF || ''}`,
-    `server_url=${process.env.GITHUB_SERVER_URL || ''}`,
+    `shard=${process.env.SHARD || ''}`,
+    `shard_total=${process.env.SHARD_TOTAL || ''}`,
   ];
-
-  if (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID) {
-    lines.push(
-      `run_url=${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-    );
-  }
 
   return `${lines.join('\n')}\n`;
 }
@@ -901,7 +941,7 @@ function getAttachmentPolicy(): AttachmentPolicy {
   );
   const testExtensions = parseExtensionSet(
     process.env.SQUASH_TM_TEST_ATTACHMENT_EXTENSIONS ||
-      'txt,html,xml,doc,png,jpg,jpeg',
+      defaultTestAttachmentExtensions,
   );
   const configuredMaxBytes = parsePositiveInteger(
     process.env.SQUASH_TM_ATTACHMENT_MAX_BYTES,
@@ -1202,6 +1242,13 @@ function parsePositiveInteger(value: string | undefined): number | undefined {
 
   const parsed = Number.parseInt(value, 10);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function parseNonNegativeInteger(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 function envFlag(name: string): boolean {

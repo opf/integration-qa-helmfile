@@ -1079,12 +1079,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload e2e test results (incl. e2e-env.json)
+      # Videos/traces live in playwright-report; keep only the tiny env handoff here.
+      - name: Upload e2e-env.json
         if: always() && env.live == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: e2e-test-results-s${{ matrix.shard }}
-          path: e2e/test-results
+          name: e2e-env-s${{ matrix.shard }}
+          path: e2e/test-results/e2e-env.json
           if-no-files-found: warn
           retention-days: 14
 
