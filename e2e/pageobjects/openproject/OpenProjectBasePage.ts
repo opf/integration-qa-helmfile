@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { BasePage } from '../base/BasePage';
 import { testConfig } from '../../utils/config';
+import { resolveProjectIdentifier } from '../../utils/openproject-api';
 import { escapeForRegex, resolveHostname, resolveServiceNavigationUrl, resolveServiceOrigin } from '../../utils/url-helpers';
 
 const openProjectHost =
@@ -37,15 +38,15 @@ export abstract class OpenProjectBasePage extends BasePage {
     );
   }
 
-  // URL path constants
+  // URL path constants (OP 18.1+ seeds Demo as DEMO)
   static readonly URL_PATHS = {
     OPENPROJECT_DOMAIN: openProjectHostPattern,
-    DEMO_PROJECT: /.*\/projects\/demo-project.*/,
-    DEMO_PROJECT_SETTINGS_GENERAL: /.*\/projects\/demo-project\/settings\/general.*/,
-    DEMO_PROJECT_STORAGES_EXTERNAL: /.*\/projects\/demo-project\/settings\/project_storages\/external_file_storages.*/,
-    DEMO_PROJECT_STORAGES_NEW: /.*\/projects\/demo-project\/settings\/project_storages\/new.*/,
-    DEMO_PROJECT_WORK_PACKAGE: /.*\/projects\/demo-project\/work_packages\/\d+(?!\/files).*/,
-    DEMO_PROJECT_WORK_PACKAGE_FILES: /.*\/projects\/demo-project\/work_packages\/\d+\/files.*/,
+    DEMO_PROJECT: /.*\/projects\/(?:demo-project|DEMO).*/,
+    DEMO_PROJECT_SETTINGS_GENERAL: /.*\/projects\/(?:demo-project|DEMO)\/settings\/general.*/,
+    DEMO_PROJECT_STORAGES_EXTERNAL: /.*\/projects\/(?:demo-project|DEMO)\/settings\/project_storages\/external_file_storages.*/,
+    DEMO_PROJECT_STORAGES_NEW: /.*\/projects\/(?:demo-project|DEMO)\/settings\/project_storages\/new.*/,
+    DEMO_PROJECT_WORK_PACKAGE: /.*\/projects\/(?:demo-project|DEMO)\/work_packages\/\d+(?!\/files).*/,
+    DEMO_PROJECT_WORK_PACKAGE_FILES: /.*\/projects\/(?:demo-project|DEMO)\/work_packages\/\d+\/files.*/,
     ADMIN_SETTINGS_STORAGES: /.*\/admin\/settings\/storages\/?$/,
     ADMIN_STORAGE_PROJECTS: /.*\/admin\/settings\/storages\/\d+\/project_storages\/?(?:\?.*)?$/,
     ADMIN_STORAGE_PROJECTS_NEW: /.*\/admin\/settings\/storages\/\d+\/project_storages\/new\/?(?:\?.*)?$/,
@@ -53,8 +54,6 @@ export abstract class OpenProjectBasePage extends BasePage {
 
   // Full URL paths (for navigation)
   static readonly URLS = {
-    DEMO_PROJECT_STORAGES_EXTERNAL: '/projects/demo-project/settings/project_storages/external_file_storages',
-    DEMO_PROJECT_WORK_PACKAGE_FILES_BASE: '/projects/demo-project/work_packages',
     ADMIN_SETTINGS_STORAGES: '/admin/settings/storages',
   } as const;
 
@@ -100,18 +99,15 @@ export abstract class OpenProjectBasePage extends BasePage {
    * Navigate to demo project external file storages page
    */
   async navigateToDemoProjectStoragesExternal(): Promise<void> {
-    const url = `${this.baseUrl}${OpenProjectBasePage.URLS.DEMO_PROJECT_STORAGES_EXTERNAL}`;
-    await this.page.goto(url, {
-      waitUntil: 'domcontentloaded',
-      timeout: 15000
-    });
+    await this.navigateToProjectStoragesExternal('demo-project');
   }
 
   /**
    * Navigate to demo project work package details page
    */
   async navigateToDemoProjectWorkPackage(workPackageId: number): Promise<void> {
-    const url = `${this.baseUrl}${OpenProjectBasePage.URLS.DEMO_PROJECT_WORK_PACKAGE_FILES_BASE}/${workPackageId}`;
+    const identifier = await resolveProjectIdentifier('demo-project');
+    const url = `${this.baseUrl}/projects/${identifier}/work_packages/${workPackageId}`;
     await this.page.goto(url, {
       waitUntil: 'domcontentloaded',
       timeout: 15000,
@@ -131,7 +127,8 @@ export abstract class OpenProjectBasePage extends BasePage {
    * should open the Files tab via UI when the URL does not stick.
    */
   async navigateToDemoProjectWorkPackageFiles(workPackageId: number): Promise<void> {
-    const url = `${this.baseUrl}${OpenProjectBasePage.URLS.DEMO_PROJECT_WORK_PACKAGE_FILES_BASE}/${workPackageId}/files`;
+    const identifier = await resolveProjectIdentifier('demo-project');
+    const url = `${this.baseUrl}/projects/${identifier}/work_packages/${workPackageId}/files`;
     await this.page.goto(url, {
       waitUntil: 'domcontentloaded',
       timeout: 15000,
@@ -180,7 +177,8 @@ export abstract class OpenProjectBasePage extends BasePage {
    * Navigate to a project's external file storages page
    */
   async navigateToProjectStoragesExternal(projectIdentifier: string, timeout: number = 15000): Promise<void> {
-    const url = `${this.baseUrl}/projects/${projectIdentifier}/settings/project_storages/external_file_storages`;
+    const identifier = await resolveProjectIdentifier(projectIdentifier);
+    const url = `${this.baseUrl}/projects/${identifier}/settings/project_storages/external_file_storages`;
     await this.page.goto(url, {
       waitUntil: 'domcontentloaded',
       timeout,

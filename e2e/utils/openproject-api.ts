@@ -451,19 +451,37 @@ export async function listProjects(
   return data._embedded?.elements ?? [];
 }
 
+// OP 18.1+ seeds semantic identifiers by default (DEMO / SCRUM).
+const SEEDED_SEMANTIC_IDENTIFIERS: Record<string, string> = {
+  'demo-project': 'demo',
+  'your-scrum-project': 'scrum',
+};
+
 export async function findProjectByIdentifierOrName(
   identifierOrName: string,
   credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
 ): Promise<OpenProjectApiProject | undefined> {
   const projects = await listProjects(credentials);
   const normalized = identifierOrName.toLowerCase();
+  const semanticAlias = SEEDED_SEMANTIC_IDENTIFIERS[normalized];
 
   return projects.find((project) => {
+    const id = project.identifier.toLowerCase();
     return (
-      project.identifier.toLowerCase() === normalized ||
+      id === normalized ||
+      (semanticAlias !== undefined && id === semanticAlias) ||
       project.name.toLowerCase() === normalized
     );
   });
+}
+
+/** Resolve classic seed keys (demo-project) to the live identifier (DEMO on OP 18.1+). */
+export async function resolveProjectIdentifier(
+  identifierOrName: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
+): Promise<string> {
+  const project = await findProjectByIdentifierOrName(identifierOrName, credentials);
+  return project?.identifier ?? identifierOrName;
 }
 
 export async function waitForProjectCreated(
