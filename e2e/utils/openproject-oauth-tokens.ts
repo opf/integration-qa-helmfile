@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { getErrorMessage } from './error-utils';
 import { resolveEnvName, resolveHosts } from './env-hosts';
 import { logInfo, logWarn } from './logger';
+import { resolveProjectIdentifier } from './openproject-api';
 
 const execFileAsync = promisify(execFile);
 
@@ -325,7 +326,9 @@ export async function revokeAmpfAccessByStrippingFilePermissions(
     return false;
   }
   const login = userLogin.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  const project = projectIdentifier.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const project = (await resolveProjectIdentifier(projectIdentifier))
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
   const roleName = E2E_NO_FILES_ROLE.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const storageName = (options.storageName ?? 'nextcloud')
     .replace(/\\/g, '\\\\')

@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { OpenProjectBasePage } from './OpenProjectBasePage';
 import { OpenProjectHomePage } from './OpenProjectHomePage';
+import { resolveProjectIdentifier } from '../../utils/openproject-api';
 
 /**
  * Page object for a project's external file storages settings page.
@@ -15,8 +16,9 @@ export class OpenProjectProjectStoragesPage extends OpenProjectBasePage {
    * Navigate to a project's external file storages page.
    */
   async navigateToProjectStorages(projectIdentifier: string): Promise<void> {
-    await this.navigateToProjectStoragesExternal(projectIdentifier);
-    const escaped = projectIdentifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const identifier = await resolveProjectIdentifier(projectIdentifier);
+    await this.navigateToProjectStoragesExternal(identifier);
+    const escaped = identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const pattern = new RegExp(
       `.*/projects/${escaped}/settings/project_storages/external_file_storages.*`
     );
