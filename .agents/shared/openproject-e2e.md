@@ -22,7 +22,7 @@ The Playwright project lives under `e2e/` in this repository. Paths below are **
 - `utils/`: Shared helpers (config, env/hosts, API clients, error handling, logging, version detection, test helpers).
 - `global-setup.ts`: Pre-test setup (Kubernetes setup-job wait, version detection, env var enrichment).
 - `playwright.config.ts`: Playwright runner config (headless by default, workers, retries, etc.). `retries: 1` when `CI` is set (else `0`) — one CI retry classifies PullPreview intermittents; prefer condition waits (AMPF folder visibility, file-picker row poll after WebDAV seed) over more retries.
-- Spec discovery order: with `workers: 1` / `fullyParallel: false`, Playwright runs specs alphabetically by path. Specs that mutate shared stack state (e.g. marketplace install → latest app) must run **after** tests that need the older helm-pinned version. Prefer numeric filename prefixes (as in `00-installation-and-upgrade/` and `02-project-storages/`) when order matters.
+- Spec order: Playwright still schedules specs alphabetically by path, so numeric filename prefixes (as in `00-installation-and-upgrade/` and `02-project-storages/`) decide what starts first — e.g. marketplace install → latest app must start after tests that need the older helm-pinned version. With `E2E_WORKERS>1` neighbouring specs overlap, so a prefix alone does not protect shared state; add a lock (see Parallel workers, locks and sharding).
 
 Page object inheritance:
 - `BasePage` → domain base pages (`OpenProjectBasePage`, `NextcloudBasePage`, `KeycloakBasePage`) → concrete pages (Login, Home, Admin, etc.).
@@ -140,7 +140,7 @@ try {
   - Project `auth-setup` (`tests/auth.setup.ts`) runs before `op-integration-tests`, wipes `e2e/.auth/`, and writes persona files (`storage-admin`, `integration`, `secondary`, `nc-admin`). That directory is gitignored — never commit it. On SSO it resets Alice to non-admin; `storage-admin` is the local OpenProject admin on every setup method (Alice is never elevated).
   - No project-level `use.storageState`. Shared helpers in `tests/opncintegration/shared.ts` (`loginOpenProjectAs*`, `loginNextcloudAs*`) restore cookies via `ensureWithRecovery` in `utils/auth-session.ts`, then navigate. On miss they UI-login once, rewrite the persona file, and continue. Pass `{ cold: true }` (or call page-object login directly) for specs that assert login UX (e.g. `sso-logins`, OAuth connect/disconnect/revoke).
   - Prefer those helpers over `clearCookies()` + full login for role hops. Do **not** `savePersona` from a context that just logged out or revoked tokens; call `invalidatePersona(name)` if a shared file may be poisoned.
-  - Keep `E2E_WORKERS=1` — shared persona files are not multi-worker-safe. For manual chaos: delete or empty a file under `e2e/.auth/` mid-suite; the next helper restore must re-login.
+  - Per-worker personas: `auth-setup` writes base files to `e2e/.auth/*.json`; each worker copies them on first use into `e2e/.auth/w{parallelIndex}/` and only rewrites its own copy (`utils/auth-session.ts`), so workers never clobber each other's storageState. For manual chaos: delete or empty a file under `e2e/.auth/w0/` mid-suite; the next helper restore must re-login.
 
 ## Type Safety
 
@@ -292,9 +292,7 @@ E2E_ENV=pullpreview \
 ### General
 
 - Tests run in headless mode by default (see `playwright.config.ts`).
-- Default worker configuration:
-  - Single worker (`workers: 1`), overridable via `E2E_WORKERS` or `--workers`.
-  - Integration projects set `fullyParallel: false` so specs run sequentially (alphabetic path order).
+- Workers: see Parallel workers, locks and sharding below.
 - Retries: `CI` → 1 attempt after failure (reported as flaky if then pass); local → 0. Do not raise retries to hide AMPF/WebDAV/picker lag — wait for the condition instead.
 - AMPF sync completion: prefer `Storages::AutomaticallyManagedStorageSyncJob.perform_now` via kubectl (`runAutomaticallyManagedStorageSync`). UI **Sync now** only queues `perform_later`; `clickSyncNow` waits for enqueue + Healthy (Last sync is minute-precision). Then wait on `waitForAmpfFolderVisibleToUser` / `waitForAmpfFolderHiddenFromUser` — product sync only; never grant/deny Groupfolders ACL or MKCOL the AMPF folder from tests (that hid NEX-738-class bugs). Docker E2E has no kubectl — UI path only. Full-stack NC `beforestart` always waits on Keycloak; do not set `keycloak.enabled: false` with Nextcloud.
 - AMPF permission-boundary (TC-2266): prefer kubectl `revokeAmpfAccessByStrippingFilePermissions` (returns true when it ran). On false (CI/Docker), `ensureE2ENoFilesProjectRole` + `ensureUserIsProjectMember(..., 'E2E No Files')` + `ensureAmpfStorageSynced` — do not `test.skip` for missing kubectl. Admin Roles UI create uses href `/admin/roles/new` + permission `value=` checkboxes; skip public perms (e.g. `view_project`) — they are not rendered.
@@ -313,6 +311,25 @@ E2E_ENV=pullpreview \
   - Pass Playwright args: `./run-tests.sh --grep @smoke`; force rebuild: `./run-tests.sh --build`
   - Agents: always pass `--no-open-report`
   - Reports and traces are bind-mounted to `playwright-report/` and `test-results/` on the host
+
+### Parallel workers, locks and sharding
+
+All specs share one live stack (one OpenProject, one Nextcloud, one Demo project), so parallel safety comes from locks and unique test data, not from separate environments.
+
+- Workers: `op-integration-tests` is `fullyParallel: true` and uses `E2E_WORKERS` (default 1 locally; CI `e2e.yml` / `e2e-deploy-test.yml` set 2). Try locally with `E2E_WORKERS=2 ./run-tests.sh …` (passed through `docker-compose.yml`). `auth-setup`, `op-teardown-tests`, `keycloak-tests`, `nextcloud-tests` and `mcp-tests` stay `workers: 1`. Raising CI above 2 is untested on PullPreview.
+- Locks: set on the describe with `test.describe.configure({ lock: '<name>' })`. Tests that share a lock name never overlap; `-exclusive-` runs with no other test in flight.
+
+  | Lock | Use for | Current specs |
+  |---|---|---|
+  | `-exclusive-` | Anything that breaks the whole stack for other tests | app enable / upgrade / marketplace, OAuth credentials reset (TC-2257), delete-storage |
+  | `oliver-oauth` | Oliver's single OP↔NC OAuth connection | oauth2 connect, token refresh / revocation, disconnect |
+  | `ampf-membership` | Demo project membership and roles that drive AMPF ACLs | AMPF member addition / removal, permission boundary |
+  | `nc-personal-settings` | Global NC personal OpenProject toggles | NC personal settings, NC unified search |
+
+- New specs: if a test changes state other tests read (app version, OAuth clients, storage, Oliver tokens, Demo membership, NC personal prefs), reuse the matching lock; use `-exclusive-` only when no narrower lock fits, because it serialises the whole run. Do not rely on alphabetical order between specs in the same lock — each spec sets up and restores its own preconditions.
+- Data isolation: specs that upload or link files create their own work package and unique NC paths/names (e.g. `testInfo.testId` or a timestamp suffix) and clean up both OpenProject file links and WebDAV files. Do not reuse Demo WP #2 or fixed file names in new specs. Project-copy setup uses a unique project identifier.
+- Teardown: `05-teardown-and-disconnect/04-delete-storage.spec.ts` is excluded from `op-integration-tests` and runs once afterwards in `op-teardown-tests` (`dependencies: ['op-integration-tests']`), because storage must survive the whole suite. Put any new run-once-at-end spec there, not in the main project.
+- Sharding (CI only): manual `e2e.yml` has `shard_count` `1` (default) or `2` (MCP forced to 1). Each shard deploys its own PullPreview (`…-sN` label) and runs `--shard=k/n` with `E2E_BLOB_REPORT=1`; the `merge_reports` job builds one HTML report via `e2e/merge-reports.config.ts`, and the `e2e_result` gate fails if any shard failed. Squash publishes per shard; the test plan syncs only from shard 1. Never run two shards against one live preview — the lock map only works within one Playwright run. Raise to 2 only when one preview at `E2E_WORKERS=2` (~18m oauth2) is too slow; it doubles Hetzner usage and Let's Encrypt `opf.run` pressure. Do not dispatch another PullPreview run (e.g. the other setup method) at the same time without quota headroom. Scheduled runs and `e2e-deploy-test.yml` do not shard. XWiki / GitLab suites map to separate jobs (like SSO ∥ OAuth2), not shards.
 
 ## Optional: Playwright CLI
 
