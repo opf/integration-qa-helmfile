@@ -31,7 +31,7 @@ export class OpenProjectLoginPage extends OpenProjectBasePage {
     // Wait for the page to be stable first
     await this.page.waitForLoadState('domcontentloaded', { timeout: 10000 });
     // Then wait for the sign in heading to be visible
-    await this.getLocator('signInText').waitFor({ state: 'visible', timeout: 10000 });
+    await this.getLocator('signInText').first().waitFor({ state: 'visible', timeout: 10000 });
   }
 
   async fillUsername(username: string): Promise<void> {

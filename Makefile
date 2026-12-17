@@ -72,6 +72,7 @@ validate-pullpreview-helmfile:
 .PHONY: check-preview-guards
 check-preview-guards:
 	@.github/scripts/require-preview-secrets.test.sh
+	@.github/scripts/validate-deploy-inputs.test.sh
 	@e2e/utils/test-users.assert.sh
 	@e2e/utils/config.assert.sh
 	@charts/opnc-integration/scripts/keycloak-te.test.sh

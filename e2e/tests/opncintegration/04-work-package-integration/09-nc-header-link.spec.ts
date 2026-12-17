@@ -31,7 +31,7 @@ test.describe('Work Package Integration - Nextcloud Header OpenProject Link', du
 
       logInfo('TC-2250', 'Setup: preparing integration user %s', user.username);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
       } catch (error: unknown) {
         logError('TC-2250', 'Setup failed:', getErrorMessage(error));
         throw error;

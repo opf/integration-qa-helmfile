@@ -1,6 +1,10 @@
 # Integration setup method
 # Options: 'oauth2', 'sso-nextcloud', 'sso-external'
 integrationSetupMethod: 'sso-external'
+# Automatically managed project folders (AMPF) in the setup job.
+integrationSetupProjectFolder: true
+# sso-external: Keycloak token exchange for storage auth (false = OP login token).
+integrationSsoTokenExchange: true
 
 previewMode: false
 

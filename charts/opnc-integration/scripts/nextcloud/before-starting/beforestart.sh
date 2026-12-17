@@ -124,7 +124,7 @@ if [[ -n "$SSL_CERT_FILE" && -f "$SSL_CERT_FILE" ]]; then
 else
     echo "[INFO] Skipping custom CA import because SSL_CERT_FILE is not set to an existing file"
 fi
-# allow local remote servers
+# Lab-only: OP/Keycloak resolve to in-cluster/private IPs in k3d and PullPreview.
 run_occ config:system:set allow_local_remote_servers --value 1
 # Keycloak must be reachable before configuring the OIDC provider. In preview,
 # OIDC_KEYCLOAK_WAIT_URL points at the in-cluster Keycloak service so the wait and
@@ -134,7 +134,7 @@ run_occ config:system:set allow_local_remote_servers --value 1
 # unchanged. Local/dev leaves it unset and keeps using the public URL + CA mount.
 OIDC_WAIT_URL="${OIDC_KEYCLOAK_WAIT_URL:-$OIDC_KEYCLOAK_DISCOVERY_URL}"
 wait_for_url "$OIDC_WAIT_URL"
-# setup user_oidc app
+# setup user_oidc app (store_login_token: documented requirement for OIDC storage auth)
 run_occ config:app:set --value=1 user_oidc store_login_token
 run_occ config:system:set user_oidc --type boolean --value="true" oidc_provider_bearer_validation
 run_occ user_oidc:provider "$OIDC_KEYCLOAK_PROVIDER_NAME" \
@@ -143,4 +143,3 @@ run_occ user_oidc:provider "$OIDC_KEYCLOAK_PROVIDER_NAME" \
     -d "$OIDC_KEYCLOAK_DISCOVERY_URL" \
     -o "openid profile email api_v3"
 run_occ user_oidc:provider "$OIDC_KEYCLOAK_PROVIDER_NAME" --check-bearer 1
-run_occ config:app:set oidc refresh_expire_time --value "never"

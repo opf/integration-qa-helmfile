@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { waitForProjectCreated } from '../../utils/openproject-api';
+import { resolveProjectIdentifier, waitForProjectCreated } from '../../utils/openproject-api';
 import { OpenProjectBasePage } from './OpenProjectBasePage';
 
 export class OpenProjectProjectListPage extends OpenProjectBasePage {
@@ -15,8 +15,10 @@ export class OpenProjectProjectListPage extends OpenProjectBasePage {
     const copyActionItem = this.getLocator('projectActionsCopyItem').first();
     await copyActionItem.waitFor({ state: 'visible', timeout: 15000 });
 
+    const demoId = await resolveProjectIdentifier('demo-project');
+    const escaped = demoId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     await Promise.all([
-      this.page.waitForURL(/\/projects\/demo-project\/copy\/?$/, { timeout: 15000 }),
+      this.page.waitForURL(new RegExp(`/projects/${escaped}/copy/?$`), { timeout: 15000 }),
       copyActionItem.click(),
     ]);
 

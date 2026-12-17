@@ -58,6 +58,7 @@ fi
 
 # Mount host kubeconfig so TC-2258 can kubectl→rails inside Docker (local k3d).
 # Rewrite loopback API server to host-gateway; clean up the temp copy after the run.
+# k3d cert SANs include localhost but not host.docker.internal — set tls-server-name.
 kube_mount_tmp=""
 if [ "${E2E_ENV:-local}" = "local" ]; then
   host_kube="${KUBECONFIG:-${HOME}/.kube/config}"
@@ -69,6 +70,19 @@ if [ "${E2E_ENV:-local}" = "local" ]; then
       -e 's#https://0\.0\.0\.0:#https://host.docker.internal:#g' \
       -e 's#https://localhost:#https://host.docker.internal:#g' \
       "${host_kube}" >"${kube_mount_tmp}"
+    if command -v kubectl >/dev/null 2>&1; then
+      while IFS= read -r cluster_name; do
+        [ -n "${cluster_name}" ] || continue
+        server="$(kubectl --kubeconfig "${kube_mount_tmp}" config view --raw \
+          -o "jsonpath={.clusters[?(@.name==\"${cluster_name}\")].cluster.server}" 2>/dev/null || true)"
+        case "${server}" in
+          *host.docker.internal*)
+            kubectl --kubeconfig "${kube_mount_tmp}" config set-cluster "${cluster_name}" \
+              --tls-server-name=localhost >/dev/null
+            ;;
+        esac
+      done < <(kubectl --kubeconfig "${kube_mount_tmp}" config get-clusters 2>/dev/null | tail -n +2)
+    fi
     EXTRA_MOUNTS+=(--volume "${kube_mount_tmp}:/tmp/kube/config:ro")
     export KUBECONFIG=/tmp/kube/config
   fi

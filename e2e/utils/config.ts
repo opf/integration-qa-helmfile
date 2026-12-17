@@ -9,6 +9,8 @@ export type SetupMethod = 'sso-external' | 'sso-nextcloud' | 'oauth2';
 export interface TestConfig {
   envName: string;
   setupMethod: SetupMethod;
+  /** Helm integration.setupProjectFolder (AMPF); default true. */
+  setupProjectFolder: boolean;
   openproject: {
     version: string;
     host: string;
@@ -92,6 +94,24 @@ export function resolveSetupMethod(fromE2eEnv?: string): SetupMethod {
   return 'oauth2';
 }
 
+/** AMPF on/off: SETUP_PROJECT_FOLDER env → override.yaml `setupProjectFolder:` → true. */
+export function resolveSetupProjectFolder(): boolean {
+  const fromEnv = process.env.SETUP_PROJECT_FOLDER?.trim().toLowerCase();
+  if (fromEnv === 'true' || fromEnv === 'false') {
+    return fromEnv === 'true';
+  }
+  const overridePath = path.resolve(__dirname, '../../environments/override.yaml');
+  if (fs.existsSync(overridePath)) {
+    const match = fs
+      .readFileSync(overridePath, 'utf8')
+      .match(/^\s*setupProjectFolder:\s*['"]?(true|false)['"]?/m);
+    if (match) {
+      return match[1] === 'true';
+    }
+  }
+  return true;
+}
+
 const E2E_ENV_FILE = path.resolve(path.dirname(__dirname), 'test-results', 'e2e-env.json');
 
 export function loadConfig(): TestConfig {
@@ -134,6 +154,7 @@ export function loadConfig(): TestConfig {
   return {
     envName,
     setupMethod,
+    setupProjectFolder: resolveSetupProjectFolder(),
     openproject: {
       version: openprojectVersion,
       host: openprojectHost,

@@ -6,12 +6,12 @@ import {
   NextcloudFilesPage,
 } from '../../../pageobjects/nextcloud';
 import {
-  createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
+import { createWorkPackage } from '../../../utils/openproject-api';
 import { logInfo, logError } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
 
@@ -42,9 +42,14 @@ test.describe('Work Package Integration - Nextcloud Universal Search', dualSetup
 
       logInfo('TC-2249', 'Setup: preparing integration user %s', user.username);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
-        workPackageId = await createIsolatedDemoWorkPackage('NC universal search');
-        searchQuery = String(workPackageId);
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
+        // Search by unique subject — bare numeric id often misses when NC shows DEMO-N only.
+        searchQuery = `NC universal search ${Date.now()}`;
+        const created = await createWorkPackage({
+          projectIdentifier: 'demo-project',
+          subject: searchQuery,
+        });
+        workPackageId = created.id;
       } catch (error: unknown) {
         logError('TC-2249', 'Setup failed:', getErrorMessage(error));
         throw error;

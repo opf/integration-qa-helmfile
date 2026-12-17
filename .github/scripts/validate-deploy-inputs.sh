@@ -137,6 +137,7 @@ resolve_integration_openproject_source() {
   [[ -n "${effective_io_ver}" ]] || return 0
 
   if integration_openproject_release_exists "${effective_io_ver}"; then
+    # Includes nightlies (e.g. 3.4.0-20261203-nightly); setup-integration maps version → tag v$version.
     effective_io_ver="${effective_io_ver#v}"
     return 0
   fi

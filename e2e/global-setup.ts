@@ -3,7 +3,7 @@ import * as path from 'path';
 import { FullConfig } from '@playwright/test';
 import { waitForSetupJobComplete, setupJobExists, isSetupJobComplete } from './utils/pod-waiter';
 import { detectAllVersions } from './utils/version-detect';
-import { ensureKeycloakDirectAccessForNextcloud } from './utils/nextcloud-api';
+import { verifyKeycloakNextcloudRopc } from './utils/nextcloud-api';
 import { getErrorMessage } from './utils/error-utils';
 import { logInfo, logError, logWarn } from './utils/logger';
 import { resolveEnvName, resolveHosts } from './utils/env-hosts';
@@ -102,18 +102,16 @@ async function globalSetup(config: FullConfig) {
   logInfo(`Keycloak:         ${detectedVersions.KEYCLOAK_VERSION}  (${hosts.keycloak})`);
   logInfo('='.repeat(60) + '\n');
 
-  // ── Step 3: Enable direct access grants for Nextcloud WebDAV ────────
-  // SSO WebDAV uses Keycloak ROPC; oauth2 uses Basic auth and can soft-fail.
-  try {
-    await ensureKeycloakDirectAccessForNextcloud();
-    logInfo('Keycloak direct access grants enabled for Nextcloud WebDAV');
-  } catch (error: unknown) {
-    if (setupMethod === 'sso-external') {
-      logError('Failed to enable Keycloak direct access grants:', getErrorMessage(error));
+  // ── Step 3: Verify Keycloak ROPC for SSO Nextcloud WebDAV ────────
+  // keycloak.sh provisions it; oauth2 WebDAV uses Basic auth and does not need it.
+  if (setupMethod === 'sso-external') {
+    try {
+      await verifyKeycloakNextcloudRopc();
+      logInfo('Keycloak nextcloud client supports ROPC + nextcloud audience');
+    } catch (error: unknown) {
+      logError('Keycloak ROPC check failed:', getErrorMessage(error));
       throw error;
     }
-    logWarn('Failed to enable Keycloak direct access grants:', getErrorMessage(error));
-    logWarn('   Nextcloud WebDAV operations may fail.');
   }
 }
 

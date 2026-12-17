@@ -1,4 +1,5 @@
 {{- $setupMethod := trim (env "INTEGRATION_SETUP_METHOD") | default "sso-external" -}}
+{{- $ssoTokenExchange := trim (env "SSO_TOKEN_EXCHANGE") | default "true" -}}
 {{- $openprojectVersion := trim (env "OPENPROJECT_VERSION") -}}
 {{- $nextcloudVersion := trim (env "NEXTCLOUD_VERSION") -}}
 {{- $integrationAppVersion := trim (env "INTEGRATION_APP_VERSION") -}}
@@ -21,6 +22,7 @@
 {{- $openprojectSourcePath := "/home/app/openproject" -}}
 opnc-integration:
   integrationSetupMethod: {{ $setupMethod | quote }}
+  integrationSsoTokenExchange: {{ $ssoTokenExchange | quote }}
   openprojectHost: "{{ pullpreview_public_dns }}"
   openprojectAssetHost: "openproject-assets.{{ pullpreview_public_dns }}"
   nextcloudHost: "nextcloud.{{ pullpreview_public_dns }}"

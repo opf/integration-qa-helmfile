@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { getErrorMessage } from './error-utils';
 import { resolveEnvName, resolveHosts } from './env-hosts';
 import { logInfo, logWarn } from './logger';
+import { resolveProjectIdentifier } from './openproject-api';
 
 const execFileAsync = promisify(execFile);
 
@@ -57,8 +58,9 @@ export function buildRailsRunnerArgv(
   ruby: string,
   options: { namespace?: string } = {},
 ): { command: string; args: string[] } {
+  // Empty KUBERNETES_NAMESPACE from docker-compose must not win over the default.
   const namespace =
-    options.namespace ?? process.env.KUBERNETES_NAMESPACE ?? DEFAULT_NAMESPACE;
+    options.namespace || process.env.KUBERNETES_NAMESPACE || DEFAULT_NAMESPACE;
   const kubectlArgs = [
     '-n',
     namespace,
@@ -222,10 +224,17 @@ export async function runAutomaticallyManagedStorageSync(
     return false;
   }
   const name = (options.storageName ?? 'nextcloud').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  // After sync, surface AMPF health_reason so NEX-738-class errors fail fast (same text as Admin UI).
   const ruby = [
     `s = Storages::Storage.find_by(name: '${name}') || Storages::Storage.first`,
     `raise 'No file storage found' unless s`,
     `Storages::AutomaticallyManagedStorageSyncJob.perform_now(s)`,
+    `s.reload`,
+    `status = s.respond_to?(:health_status) ? s.health_status.to_s : ''`,
+    `reason = s.respond_to?(:health_reason) ? s.health_reason.to_s : ''`,
+    `puts 'ampf_health status=' + status + ' reason=' + reason`,
+    `msg = reason.empty? ? status : reason`,
+    `raise('AMPF sync Error: ' + msg) if %w[error unhealthy].include?(status) || reason.include?('insufficient_privileges') || reason.include?('Insufficient privileges')`,
     `puts 'ok'`,
   ].join('; ');
 
@@ -242,6 +251,17 @@ export async function runAutomaticallyManagedStorageSync(
         'kubectl unavailable — skipping AutomaticallyManagedStorageSyncJob; relying on waiter',
       );
       return false;
+    }
+    // Match product raise on execFile stderr only — error.message includes the ruby argv
+    // (raise('AMPF sync Error: ' + msg)…) and false-positives as NEX-738.
+    const stderr =
+      error && typeof error === 'object' && 'stderr' in error
+        ? String((error as { stderr?: unknown }).stderr ?? '')
+        : '';
+    const ampfMatches = [...stderr.matchAll(/AMPF sync Error:\s*(.+)/gi)];
+    if (ampfMatches.length > 0) {
+      const reason = ampfMatches[ampfMatches.length - 1][1].split('\n')[0].trim();
+      throw new Error(`AMPF sync Error: ${reason}`);
     }
     throw new Error(
       `Failed to run AutomaticallyManagedStorageSyncJob: ${getErrorMessage(error)}`,
@@ -306,7 +326,9 @@ export async function revokeAmpfAccessByStrippingFilePermissions(
     return false;
   }
   const login = userLogin.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  const project = projectIdentifier.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const project = (await resolveProjectIdentifier(projectIdentifier))
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
   const roleName = E2E_NO_FILES_ROLE.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const storageName = (options.storageName ?? 'nextcloud')
     .replace(/\\/g, '\\\\')

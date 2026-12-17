@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod, openProjectUrl } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod } from '../../base-test';
 import { loginOpenProjectAsStorageAdmin, dualSetupSquashCase } from '../shared';
 import { OpenProjectProjectStoragesPage } from '../../../pageobjects/openproject';
 
@@ -24,9 +24,7 @@ test.describe('Storage Configuration', dualSetupTags, () => {
 
       await test.step('Open the project external file storages settings', async () => {
         await storagesPage.navigateToProjectStorages('demo-project');
-        await expect(page).toHaveURL(
-          openProjectUrl('/projects/demo-project/settings/project_storages/external_file_storages')
-        );
+        await storagesPage.waitForDemoProjectStoragesExternalUrl();
         storageAlreadyLinked = await storagesPage.hasNextcloudStorage();
       });
 

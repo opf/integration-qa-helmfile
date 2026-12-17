@@ -202,11 +202,6 @@ async function updateUserAdminStatus(
   );
 }
 
-export interface EnsureAdminResult {
-  userId: number;
-  updated: boolean;
-}
-
 interface OpenProjectApiRole {
   id: number;
   name: string;
@@ -283,24 +278,6 @@ export async function ensureOpenProjectLocalUser(
 
   logInfo('Created OpenProject user: %s (id=%s)', user.username, created.id);
   return { userId: created.id, created: true };
-}
-
-export async function ensureUserIsAdmin(
-  identifier: string,
-  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
-): Promise<EnsureAdminResult> {
-  const user = await findUserByIdentifier(identifier, credentials);
-
-  if (!user) {
-    throw new Error(`OpenProject user '${identifier}' not found via API`);
-  }
-
-  if (!user.admin) {
-    await updateUserAdminStatus(user.id, true, credentials);
-    return { userId: user.id, updated: true };
-  }
-
-  return { userId: user.id, updated: false };
 }
 
 export async function setUserAdmin(
@@ -474,19 +451,37 @@ export async function listProjects(
   return data._embedded?.elements ?? [];
 }
 
+// OP 18.1+ seeds semantic identifiers by default (DEMO / SCRUM).
+const SEEDED_SEMANTIC_IDENTIFIERS: Record<string, string> = {
+  'demo-project': 'demo',
+  'your-scrum-project': 'scrum',
+};
+
 export async function findProjectByIdentifierOrName(
   identifierOrName: string,
   credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
 ): Promise<OpenProjectApiProject | undefined> {
   const projects = await listProjects(credentials);
   const normalized = identifierOrName.toLowerCase();
+  const semanticAlias = SEEDED_SEMANTIC_IDENTIFIERS[normalized];
 
   return projects.find((project) => {
+    const id = project.identifier.toLowerCase();
     return (
-      project.identifier.toLowerCase() === normalized ||
+      id === normalized ||
+      (semanticAlias !== undefined && id === semanticAlias) ||
       project.name.toLowerCase() === normalized
     );
   });
+}
+
+/** Resolve classic seed keys (demo-project) to the live identifier (DEMO on OP 18.1+). */
+export async function resolveProjectIdentifier(
+  identifierOrName: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
+): Promise<string> {
+  const project = await findProjectByIdentifierOrName(identifierOrName, credentials);
+  return project?.identifier ?? identifierOrName;
 }
 
 export async function waitForProjectCreated(
@@ -530,29 +525,10 @@ async function findNextcloudStorage(
   return storages.find((storage) => storage.name.toLowerCase().includes('nextcloud'));
 }
 
-/** Replace OP storage OAuth client credentials (NC app client id/secret). */
-export async function replaceNextcloudStorageOauthClientCredentials(
-  clientId: string,
-  clientSecret: string,
-  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
-): Promise<void> {
-  const storage = await findNextcloudStorage(credentials);
-  if (!storage) {
-    throw new Error('No Nextcloud file storage found to update OAuth credentials');
-  }
-  await apiRequest(`/storages/${storage.id}/oauth_client_credentials`, 'POST', credentials, {
-    clientId,
-    clientSecret,
-  });
-  logInfo(
-    'Replaced Nextcloud storage OAuth client credentials via API (%s…)',
-    clientId.slice(0, 8),
-  );
-}
-
 async function isNextcloudProjectStorageHealthy(
   projectId: number,
-  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+  requireProjectFolder: boolean = testConfig.setupProjectFolder,
 ): Promise<boolean> {
   const nextcloudStorage = await findNextcloudStorage(credentials);
   if (!nextcloudStorage) {
@@ -569,14 +545,8 @@ async function isNextcloudProjectStorageHealthy(
     return false;
   }
 
-  const projectFolderHref = linkedStorage._links.projectFolder?.href;
-  if (projectFolderHref) {
-    return true;
-  }
-
-  // oauth2 AMPF often leaves projectFolder unset until a later sync; linked storage
-  // is enough for Files-tab flows (WebDAV seeds MKCOL the project path themselves).
-  return testConfig.setupMethod === 'oauth2';
+  // AMPF stacks are healthy only once the product registered the project folder.
+  return !requireProjectFolder || Boolean(linkedStorage._links.projectFolder?.href);
 }
 
 export async function waitForNextcloudStorageHealthy(
@@ -585,11 +555,13 @@ export async function waitForNextcloudStorageHealthy(
     timeoutMs?: number;
     pollIntervalMs?: number;
     credentials?: AdminCredentials;
+    requireProjectFolder?: boolean;
   } = {}
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 180_000;
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const credentials = options.credentials ?? DEFAULT_ADMIN_CREDENTIALS;
+  const requireProjectFolder = options.requireProjectFolder ?? testConfig.setupProjectFolder;
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
@@ -600,7 +572,7 @@ export async function waitForNextcloudStorageHealthy(
       );
     }
 
-    if (await isNextcloudProjectStorageHealthy(project.id, credentials)) {
+    if (await isNextcloudProjectStorageHealthy(project.id, credentials, requireProjectFolder)) {
       return;
     }
 
@@ -757,6 +729,57 @@ export interface CreateWorkPackageOptions {
   subject: string;
   /** Defaults to Task. */
   typeName?: string;
+}
+
+/** First work package id in a project (by identifier or name), or undefined if empty. */
+export async function findFirstWorkPackageIdInProject(
+  projectIdentifierOrName: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<number | undefined> {
+  const project = await findProjectByIdentifierOrName(projectIdentifierOrName, credentials);
+  if (!project) {
+    throw new Error(`Project not found: ${projectIdentifierOrName}`);
+  }
+
+  const filters = JSON.stringify([
+    { project: { operator: '=', values: [String(project.id)] } },
+  ]);
+  const collection = await apiRequest<{
+    _embedded?: { elements?: Array<{ id: number }> };
+  }>(
+    `/work_packages?filters=${encodeURIComponent(filters)}&pageSize=1`,
+    'GET',
+    credentials,
+  );
+  return collection._embedded?.elements?.[0]?.id;
+}
+
+/** Find a work package id by exact subject within a project (API — not display DEMO-N labels). */
+export async function findWorkPackageIdBySubject(
+  subject: string,
+  projectIdentifierOrName = 'demo-project',
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<number | undefined> {
+  const project = await findProjectByIdentifierOrName(projectIdentifierOrName, credentials);
+  if (!project) {
+    throw new Error(`Project not found: ${projectIdentifierOrName}`);
+  }
+
+  // Subject filter only allows `~` (contains), not `=`.
+  const filters = JSON.stringify([
+    { project: { operator: '=', values: [String(project.id)] } },
+    { subject: { operator: '~', values: [subject] } },
+  ]);
+  const collection = await apiRequest<{
+    _embedded?: { elements?: Array<{ id: number; subject?: string }> };
+  }>(
+    `/work_packages?filters=${encodeURIComponent(filters)}&pageSize=20`,
+    'GET',
+    credentials,
+  );
+  const match = collection._embedded?.elements?.find((wp) => wp.subject === subject)
+    ?? collection._embedded?.elements?.[0];
+  return match?.id;
 }
 
 /** Create a work package via API; returns the new id. */

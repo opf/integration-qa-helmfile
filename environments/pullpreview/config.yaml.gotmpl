@@ -43,6 +43,9 @@ mcp:
 
 integration:
   setupMethod: {{ $setupMethod | quote }}
+  setupProjectFolder: true
+  sso:
+    tokenExchange: {{ eq (env "SSO_TOKEN_EXCHANGE" | default "true") "true" }}
   oidcClients:
     nextcloud:
       id: nextcloud

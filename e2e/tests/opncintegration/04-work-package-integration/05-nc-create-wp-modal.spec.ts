@@ -8,6 +8,7 @@ import {
 } from '../../../pageobjects/openproject';
 import {
   deleteWorkPackage,
+  findWorkPackageIdBySubject,
 } from '../../../utils/openproject-api';
 import {
   uploadNextcloudFile,
@@ -67,7 +68,8 @@ test.describe('Work Package Integration - Create WP from Nextcloud', dualSetupTa
 
       logInfo('TC-2246', 'Setup: uploading test file %s', testFileName);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
+        // File lives in the user NC home — AMPF folder sync is NEX-738 / out of scope here.
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
         await uploadNextcloudFile(testFileName, TEST_FILE_CONTENT, user);
       } catch (error: unknown) {
         logError('TC-2246', 'Setup failed:', getErrorMessage(error));
@@ -98,7 +100,7 @@ test.describe('Work Package Integration - Create WP from Nextcloud', dualSetupTa
         'Select Project (Demo project), Type (Task), enter Subject, Description, and click Create',
         async () => {
           logInfo('TC-2246', 'Step 3: Filling and submitting Create Work Package form');
-          await filesPage.createWorkPackageFromModal({
+          createdWorkPackageId = await filesPage.createWorkPackageFromModal({
             project: 'Demo project',
             subject: createdWpSubject,
             type: 'Task',
@@ -116,7 +118,17 @@ test.describe('Work Package Integration - Create WP from Nextcloud', dualSetupTa
           const linkedItem = filesPage.getLinkedWorkPackageItem(createdWpSubject);
           await expect(linkedItem).toBeVisible({ timeout: 20000 });
 
-          createdWorkPackageId = await filesPage.getLinkedWorkPackageId(createdWpSubject);
+          if (!createdWorkPackageId) {
+            createdWorkPackageId =
+              (await findWorkPackageIdBySubject(createdWpSubject)) ??
+              (await filesPage.getLinkedWorkPackageId(createdWpSubject).catch(() => undefined));
+          }
+          if (!createdWorkPackageId) {
+            throw new Error(
+              `Could not resolve created WP id for subject "${createdWpSubject}" ` +
+                '(create API, OP subject search, and sidebar parse all failed)',
+            );
+          }
           logInfo('TC-2246', 'Discovered created work package ID: #%s', createdWorkPackageId);
 
           await ensureFilesTabNextcloudConnected(page, filesTab, createdWorkPackageId, user);

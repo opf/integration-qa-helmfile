@@ -7,20 +7,19 @@ import {
   OpenProjectWorkPackageFilesTab,
 } from '../../../pageobjects/openproject';
 import {
-  captureAliceAdminStatus,
-  isOauth2Setup,
   loginOpenProjectAsStorageAdmin,
-  restoreAliceAdminStatus,
 } from '../shared';
 import { isProjectNextcloudStorageLinked } from '../../../utils/test-helpers';
-import { deleteNextcloudProjectStorage } from '../../../utils/openproject-api';
+import {
+  deleteNextcloudProjectStorage,
+  findFirstWorkPackageIdInProject,
+  findProjectByIdentifierOrName,
+} from '../../../utils/openproject-api';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logWarn } from '../../../utils/logger';
 
-/** Seeded Scrum demo project — has work packages and no Nextcloud storage by default. */
+/** Seeded Scrum demo project — classic key; resolveProjectIdentifier maps OP 18.1+ SCRUM. */
 const ADDITIONAL_PROJECT_IDENTIFIER = 'your-scrum-project';
-const ADDITIONAL_PROJECT_NAME = 'Scrum project';
-const SCRUM_WORK_PACKAGE_ID = 15;
 
 test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
@@ -30,13 +29,6 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
-  });
-
-  test.beforeAll(async () => {
-    if (!isSetupMethod('sso-external', 'oauth2')) return;
-    if (!isOauth2Setup()) {
-      await captureAliceAdminStatus();
-    }
   });
 
   test.afterAll(async () => {
@@ -57,9 +49,6 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
         );
       }
     }
-    if (!isOauth2Setup()) {
-      await restoreAliceAdminStatus();
-    }
   });
 
   test(
@@ -72,6 +61,15 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
       let homePage: OpenProjectHomePage;
 
       const alreadyLinked = await isProjectNextcloudStorageLinked(ADDITIONAL_PROJECT_IDENTIFIER);
+      const scrumProject = await findProjectByIdentifierOrName(ADDITIONAL_PROJECT_IDENTIFIER);
+      if (!scrumProject) {
+        throw new Error(`Seeded Scrum project not found (${ADDITIONAL_PROJECT_IDENTIFIER})`);
+      }
+      const projectDisplayName = scrumProject.name;
+      const scrumWorkPackageId = await findFirstWorkPackageIdInProject(ADDITIONAL_PROJECT_IDENTIFIER);
+      if (!scrumWorkPackageId) {
+        throw new Error(`No work packages in Scrum project (${scrumProject.identifier})`);
+      }
 
       await test.step('Log in as Admin and navigate to Administration -> File storages', async () => {
         homePage = await loginOpenProjectAsStorageAdmin(page);
@@ -95,11 +93,11 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
             'Project %s already has Nextcloud storage; asserting Projects table listing',
             ADDITIONAL_PROJECT_IDENTIFIER,
           );
-          await adminStorages.expectProjectListed(ADDITIONAL_PROJECT_NAME);
+          await adminStorages.expectProjectListed(projectDisplayName);
           return;
         }
-        await adminStorages.enableProjectViaAddProjects(ADDITIONAL_PROJECT_NAME);
-        await adminStorages.expectProjectListed(ADDITIONAL_PROJECT_NAME);
+        await adminStorages.enableProjectViaAddProjects(projectDisplayName);
+        await adminStorages.expectProjectListed(projectDisplayName);
         linkedByThisTest = true;
       });
 
@@ -121,7 +119,7 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
         async () => {
           await filesTab.navigateToProjectWorkPackageFiles(
             ADDITIONAL_PROJECT_IDENTIFIER,
-            SCRUM_WORK_PACKAGE_ID,
+            scrumWorkPackageId,
           );
           await filesTab.openWorkPackageFilesTabIfNeeded();
           const dropBox = filesTab.getLocator('workPackageFilesUploadDropBox').first();

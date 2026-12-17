@@ -4,7 +4,6 @@ import {
   OpenProjectApiProjectStorage,
   OpenProjectApiStorage,
   deleteProject,
-  ensureUserIsAdmin,
   findProjectByIdentifierOrName,
   listProjectStorages,
   listStorages,
@@ -20,7 +19,6 @@ import {
 import type { TestUser } from './test-users';
 
 export {
-  ensureUserIsAdmin,
   ensureUserIsProjectMember,
   ensureUserIsNotProjectMember,
   deleteProject,

@@ -27,7 +27,7 @@ test.describe('Connection & Auth - Nextcloud Personal OpenProject Settings', dua
 
       logInfo('TC-2256', 'Setup: preparing integration user %s', user.username);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
       } catch (error: unknown) {
         logError('TC-2256', 'Setup failed:', getErrorMessage(error));
         throw error;

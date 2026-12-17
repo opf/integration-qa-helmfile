@@ -19,6 +19,9 @@ hostname: keycloak.test
 realm:
   name: opnc
 
+# Enable Keycloak standard token exchange on the nextcloud/openproject clients.
+standardTokenExchange: true
+
 postgresql:
   host: kc-postgresql
   username: keycloak

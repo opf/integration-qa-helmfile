@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test';
 import { test, expect, oauth2Tags, skipUnlessSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { OpenProjectAdminStoragesPage, OpenProjectHomePage } from '../../../pageobjects/openproject';
-import { replaceNextcloudStorageOauthClientCredentials } from '../../../utils/openproject-api';
 import {
   getNextcloudStorageOauthClientCredentials,
   isKubectlAvailable,
@@ -54,8 +53,7 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
         'Re-enter/update the OAuth client ID and client secret, then save',
         async () => {
           logInfo('TC-2257', 'Step 2: Loading credentials and replacing via Admin UI');
-          // Recreate only after the storages page is open. Apply to OP via API immediately
-          // so a UI flake cannot leave storage OAuth broken for later steps.
+          // Recreate only after the storages page is open; OP gets the secrets only via this UI step.
           const credentials = await loadStorageOauthCredentials(page);
           await adminStorages.reenterNextcloudOAuthCredentials(
             credentials.clientId,
@@ -79,9 +77,9 @@ test.describe('OAuth2 Storage Client Credentials Reset', oauth2Tags, () => {
 });
 
 /**
- * kubectl/rails when available (re-enter same secret). Else NC nc-oauth recreate + OP API
- * sync before returning (CI/Docker). Uses an isolated browser context so NC admin login
- * cannot disturb the OP admin page.
+ * kubectl/rails when available (re-enter same secret). Else NC nc-oauth recreate (CI/Docker);
+ * the new secret reaches OP only through the Admin UI step under test. Uses an isolated
+ * browser context so NC admin login cannot disturb the OP admin page.
  */
 async function loadStorageOauthCredentials(page: Page): Promise<StorageOauthClientCredentials> {
   if (await isKubectlAvailable()) {
@@ -108,12 +106,7 @@ async function loadStorageOauthCredentials(page: Page): Promise<StorageOauthClie
       redirectPath: '/index.php/settings/admin/openproject',
       cold: true,
     });
-    const credentials = await recreateNextcloudOpenProjectOauthClientCredentials(ncPage);
-    await replaceNextcloudStorageOauthClientCredentials(
-      credentials.clientId,
-      credentials.clientSecret,
-    );
-    return credentials;
+    return await recreateNextcloudOpenProjectOauthClientCredentials(ncPage);
   } finally {
     await ncContext.close();
   }

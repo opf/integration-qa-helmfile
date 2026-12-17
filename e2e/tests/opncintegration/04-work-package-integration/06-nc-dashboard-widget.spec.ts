@@ -29,7 +29,7 @@ test.describe('Work Package Integration - Nextcloud Dashboard OpenProject Widget
 
       logInfo('TC-2247', 'Setup: preparing integration user %s', user.username);
       try {
-        await prepareIntegrationUserForDemoStorage(page);
+        await prepareIntegrationUserForDemoStorage(page, { ampf: false });
       } catch (error: unknown) {
         logError('TC-2247', 'Setup failed:', getErrorMessage(error));
         throw error;

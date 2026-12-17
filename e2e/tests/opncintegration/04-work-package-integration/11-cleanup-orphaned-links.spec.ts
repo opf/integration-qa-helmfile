@@ -1,4 +1,4 @@
-import { test, expect, dualSetupTags, skipUnlessSetupMethod, isSetupMethod } from '../../base-test';
+import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf, isSetupMethod } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import {
   OpenProjectWorkPackageFilesTab,
@@ -41,6 +41,7 @@ test.describe('Work Package Integration - Orphaned File Link Cleanup', dualSetup
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
+    skipUnlessAmpf();
   });
 
   test.afterAll(async () => {

@@ -15,14 +15,15 @@ import { hostUrlPattern, resolveServiceOrigin } from '../../utils/url-helpers';
 import { squashTestCase } from '../../utils/squash-metadata';
 import {
   ensureWithRecovery,
+  invalidatePersona,
   personaFileExists,
   savePersona,
+  type AuthPersona,
   type SessionOptions,
 } from '../../utils/auth-session';
 import {
   deleteUploadedTestFile,
   ensureProjectHasNextcloudStorage,
-  ensureUserIsAdmin,
   ensureUserIsProjectMember,
   isProjectNextcloudStorageLinked,
   waitForNextcloudStorageHealthy,
@@ -37,11 +38,10 @@ import {
   listWorkPackageFileLinks,
   setUserAdmin,
 } from '../../utils/openproject-api';
-import type { EnsureAdminResult } from '../../utils/openproject-api';
 import {
   ensureNextcloudLocalUser,
-  ensureOauth2AmpfWebDavAccess,
   isNextcloudUserConnectedToOpenProject,
+  waitForAmpfFolderVisibleToUser,
 } from '../../utils/nextcloud-api';
 import {
   OpenProjectAdminRolesPage,
@@ -83,18 +83,6 @@ export const replacedFileBody = Buffer.from(
   `## collision-replace-marker\nReplaced body ${Date.now()}\n`,
   'utf8'
 );
-
-export let aliceWasAdminBeforeSuite = false;
-
-export async function captureAliceAdminStatus(): Promise<void> {
-  for (const identifier of ALICE_IDENTIFIERS) {
-    const user = await findOpenProjectUser(identifier);
-    if (user) {
-      aliceWasAdminBeforeSuite = user.admin;
-      return;
-    }
-  }
-}
 
 export async function cleanupCollisionArtifacts(workPackageId: number): Promise<void> {
   const names = new Set<string>([uploadedFileName]);
@@ -167,47 +155,24 @@ export async function withAliceIdentifier<T>(
     : new Error('OpenProject user for Alice not found via API');
 }
 
-export async function ensureAliceAdmin(): Promise<EnsureAdminResult> {
-  return withAliceIdentifier((identifier) => ensureUserIsAdmin(identifier));
-}
-
 export async function ensureAliceIsDemoProjectMember(): Promise<void> {
   await withAliceIdentifier((identifier) =>
     ensureUserIsProjectMember(identifier, 'demo-project')
   );
 }
 
-export async function ensureAliceAdminForCurrentSession(
-  page: Page,
-  homePage: OpenProjectHomePage
-): Promise<void> {
-  await ensureAliceAdmin();
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await homePage.waitForReady({ dismissOnboarding: false });
-}
-
-export async function restoreAliceAdminStatus(): Promise<void> {
-  // Always re-apply the pre-suite snapshot (not only when this process elevated).
-  // auth.setup afterAll must leave Alice non-admin so specs capture the real flag.
-  try {
-    await withAliceIdentifier(async (identifier) => {
-      const user = await findOpenProjectUser(identifier);
-      if (!user) {
-        throw new Error('OpenProject user for Alice not found via API');
-      }
-      if (user.admin === aliceWasAdminBeforeSuite) {
-        return;
-      }
-      await setUserAdmin(user.id, aliceWasAdminBeforeSuite);
-      logInfo(
-        '[Cleanup] Restored Alice admin=%s (was %s during suite)',
-        aliceWasAdminBeforeSuite,
-        user.admin,
-      );
-    });
-  } catch (err: unknown) {
-    logWarn('[Cleanup] Failed to restore Alice admin status:', err);
-  }
+/** Baseline: Alice is a plain SSO member, never an OP admin (admin UI uses the OP admin persona). */
+export async function ensureAliceIsNotAdmin(): Promise<void> {
+  await withAliceIdentifier(async (identifier) => {
+    const user = await findOpenProjectUser(identifier);
+    if (!user) {
+      throw new Error('OpenProject user for Alice not found via API');
+    }
+    if (user.admin) {
+      await setUserAdmin(user.id, false);
+      logInfo('Reset Alice to non-admin (baseline)');
+    }
+  });
 }
 
 /** True when the stack is SETUP_METHOD=oauth2. */
@@ -246,19 +211,8 @@ export function dualSetupSquashCase(
 
 async function uiLoginOpenProjectAsStorageAdmin(page: Page): Promise<OpenProjectHomePage> {
   const loginPage = new OpenProjectLoginPage(page);
-
-  if (isOauth2Setup()) {
-    const homePage = await loginPage.login(OP_ADMIN_USER.username, OP_ADMIN_USER.password);
-    await homePage.waitForReady();
-    return homePage;
-  }
-
-  await loginPage.navigateTo();
-  const keycloakLoginPage = await loginPage.clickKeycloakAuthButton();
-  await keycloakLoginPage.loginAsUser(ALICE_USER.username, ALICE_USER.password);
-  const homePage = new OpenProjectHomePage(page);
+  const homePage = await loginPage.login(OP_ADMIN_USER.username, OP_ADMIN_USER.password);
   await homePage.waitForReady();
-  await ensureAliceAdminForCurrentSession(page, homePage);
   return homePage;
 }
 
@@ -362,7 +316,7 @@ async function captureOpenProjectIntoContext(
 }
 
 /**
- * Admin session for project-storage specs: OP admin on oauth2, Alice+admin elevation on SSO.
+ * Admin session for project-storage specs: local OpenProject admin on every setup method.
  * Restores `storage-admin` storageState unless `{ cold: true }`.
  */
 export async function loginOpenProjectAsStorageAdmin(
@@ -379,10 +333,6 @@ export async function loginOpenProjectAsStorageAdmin(
   // Restore only swaps cookies — land on OP before elevate/ready checks.
   if (!options.cold) {
     await homePage.navigateTo();
-  }
-  if (!options.cold && !isOauth2Setup()) {
-    // Admin flag may change after setup; elevate + reload when needed.
-    await ensureAliceAdminForCurrentSession(page, homePage);
   }
   await homePage.waitForReady({ dismissOnboarding: false });
   return homePage;
@@ -441,6 +391,28 @@ export async function ensureOliverConnectedViaNextcloudPersonalSettings(
   logInfo('Oliver connected to OpenProject');
 }
 
+/** When a restored persona lands on /login, invalidate and re-login once. */
+async function recoverRestoredOpenProjectSession(
+  page: Page,
+  persona: Extract<AuthPersona, 'integration' | 'secondary'>,
+  uiLogin: () => Promise<void>,
+): Promise<void> {
+  const onLoginUrl = /\/login(?:\?|$|\/)/.test(page.url());
+  const onLoginForm = await new OpenProjectLoginPage(page)
+    .getLocator('loginForm')
+    .first()
+    .isVisible()
+    .catch(() => false);
+  if (!onLoginUrl && !onLoginForm) {
+    return;
+  }
+  logWarn('[auth-session] restored persona %s landed on login; re-login', persona);
+  invalidatePersona(persona);
+  await page.context().clearCookies();
+  await uiLogin();
+  await savePersona(page.context(), persona);
+}
+
 /**
  * Log in to OpenProject as the dual-setup integration user for the current SETUP_METHOD.
  * Restores `integration` storageState unless `{ cold: true }`.
@@ -464,6 +436,9 @@ export async function loginOpenProjectAsIntegrationUser(
   });
   if (outcome === 'restored') {
     await homePage.navigateTo();
+    await recoverRestoredOpenProjectSession(page, 'integration', () =>
+      uiLoginOpenProjectAsIntegrationUser(page),
+    );
   }
   await homePage.waitForReady({ dismissOnboarding: false });
   return homePage;
@@ -490,6 +465,9 @@ export async function loginOpenProjectAsSecondaryUser(
   });
   if (outcome === 'restored') {
     await homePage.navigateTo();
+    await recoverRestoredOpenProjectSession(page, 'secondary', () =>
+      uiLoginOpenProjectAsSecondaryUser(page),
+    );
   }
   await homePage.waitForReady({ dismissOnboarding: false });
   return homePage;
@@ -632,9 +610,14 @@ export async function ensureAmpfStorageSynced(page: Page): Promise<void> {
         return;
       }
     } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      // Product AMPF Error (NEX-738-class) — do not hide behind UI Sync fallback.
+      if (/AMPF sync Error:/i.test(message)) {
+        throw error instanceof Error ? error : new Error(message);
+      }
       logWarn(
         'AMPF rails sync failed (%s); falling back to Admin UI Sync now',
-        error instanceof Error ? error.message : String(error),
+        message,
       );
     }
   } else {
@@ -663,13 +646,19 @@ export type PrepareIntegrationUserOptions = {
    * `ensureFilesTabNextcloudConnected` in those that need it.
    */
   openProjectSession?: boolean;
+  /**
+   * When false, skip AMPF sync + folder wait (specs that never use the project folder).
+   * Default true when `setupProjectFolder` is on.
+   */
+  ampf?: boolean;
 };
 
 /**
  * Membership + Demo project Nextcloud storage for the dual-setup user.
  * oauth2: API user/membership, link storage only if missing, NC↔OP connect (API probe
- * or personal-settings UI), AMPF WebDAV ACL. Optional OP Oliver session.
- * sso-external: Alice login + member/admin elevation + storage link.
+ * or personal-settings UI), OP→NC Files OAuth (remote identity), AMPF product sync + folder
+ * visibility. Optional OP Oliver session.
+ * sso-external: Alice membership, storage link as OP admin, then Alice login (Alice stays non-admin).
  * Callers must not log in beforehand — oauth2 may start as admin; SSO logs in Alice here.
  */
 export async function prepareIntegrationUserForDemoStorage(
@@ -678,6 +667,7 @@ export async function prepareIntegrationUserForDemoStorage(
 ): Promise<{ homePage: OpenProjectHomePage; user: TestUser }> {
   const user = integrationBrowserUser();
   const openProjectSession = options.openProjectSession === true;
+  const needAmpf = options.ampf !== false && testConfig.setupProjectFolder;
 
   if (isOauth2Setup()) {
     await ensureOpenProjectLocalUser(OLIVER_OAUTH_USER);
@@ -697,10 +687,23 @@ export async function prepareIntegrationUserForDemoStorage(
     await page.context().clearCookies();
     await ensureOliverConnectedViaNextcloudPersonalSettings(page);
 
-    await waitForNextcloudStorageHealthy('demo-project');
-    await ensureOauth2AmpfWebDavAccess(OLIVER_OAUTH_USER, {
-      projectFolder: ampProjectFolder,
-    });
+    await waitForNextcloudStorageHealthy('demo-project', { requireProjectFolder: needAmpf });
+    if (needAmpf) {
+      // OP→NC storage OAuth so AMPF has a remote identity (real user path, not ACL inject).
+      await loginOpenProjectAsIntegrationUser(page);
+      const filesTab = new OpenProjectWorkPackageFilesTab(page);
+      await ensureFilesTabNextcloudConnected(
+        page,
+        filesTab,
+        DEMO_WORK_PACKAGE_ID,
+        OLIVER_OAUTH_USER,
+      );
+      await page.context().clearCookies();
+
+      // Product AMPF sync only — no test-side ACL grants.
+      await ensureAmpfStorageSynced(page);
+      await waitForAmpfFolderVisibleToUser(OLIVER_OAUTH_USER, { projectFolder: ampProjectFolder });
+    }
 
     if (!openProjectSession) {
       await page.context().clearCookies();
@@ -712,12 +715,14 @@ export async function prepareIntegrationUserForDemoStorage(
     return { homePage: oliverHome, user };
   }
 
-  const homePage = await loginOpenProjectAsIntegrationUser(page);
   await ensureAliceIsDemoProjectMember();
-  await ensureAliceAdminForCurrentSession(page, homePage);
-  await homePage.waitForReady();
-  await ensureProjectHasNextcloudStorage('demo-project', page);
-  await waitForNextcloudStorageHealthy('demo-project');
+  if (!(await isProjectNextcloudStorageLinked('demo-project'))) {
+    await loginOpenProjectAsStorageAdmin(page);
+    await ensureProjectHasNextcloudStorage('demo-project', page);
+    await page.context().clearCookies();
+  }
+  await waitForNextcloudStorageHealthy('demo-project', { requireProjectFolder: needAmpf });
+  const homePage = await loginOpenProjectAsIntegrationUser(page);
   return { homePage, user };
 }
 
@@ -836,9 +841,9 @@ export async function ensureFilesTabNextcloudConnected(
   const noConnection = filesTab.getLocator('filesTabNoConnectionError').first();
 
   // Files Nextcloud section loads async after the URL is ready — poll either outcome.
-  // After NC app toggle, UI can briefly show "No Nextcloud connection" with neither control.
-  let state: 'login' | 'connected' | null = null;
-  let reloads = 0;
+  // After NC app toggle, UI can briefly show "No Nextcloud connection": one reload, then fail.
+  let state: 'login' | 'connected' | 'no-connection' | null = null;
+  let reloaded = false;
   await expect
     .poll(
       async () => {
@@ -850,12 +855,13 @@ export async function ensureFilesTabNextcloudConnected(
           state = 'login';
           return true;
         }
-        if (reloads < 3 && (await noConnection.isVisible().catch(() => false))) {
-          reloads += 1;
-          logWarn(
-            'Files tab shows No Nextcloud connection; soft-reloading (%s/3)',
-            reloads,
-          );
+        if (await noConnection.isVisible().catch(() => false)) {
+          if (reloaded) {
+            state = 'no-connection';
+            return true;
+          }
+          reloaded = true;
+          logWarn('Files tab shows No Nextcloud connection; reloading once');
           await filesTab.navigateToDemoProjectWorkPackageFiles(workPackageId);
           if (!filesTab.isOnDemoProjectWorkPackageFilesUrl()) {
             await filesTab.openWorkPackageFilesTab(20000);
@@ -866,6 +872,10 @@ export async function ensureFilesTabNextcloudConnected(
       { timeout: 60_000 },
     )
     .toBe(true);
+
+  if (state === 'no-connection') {
+    throw new Error('Files tab still shows "No Nextcloud connection" after one reload');
+  }
 
   if (state === 'login') {
     logInfo('Files tab shows Nextcloud login; completing storage OAuth as %s', user.username);

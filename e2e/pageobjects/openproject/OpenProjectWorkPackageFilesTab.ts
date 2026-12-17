@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { logDebug } from '../../utils/logger';
+import { resolveProjectIdentifier } from '../../utils/openproject-api';
 import { OpenProjectBasePage } from './OpenProjectBasePage';
 
 export class OpenProjectWorkPackageFilesTab extends OpenProjectBasePage {
@@ -233,7 +234,8 @@ export class OpenProjectWorkPackageFilesTab extends OpenProjectBasePage {
     projectIdentifier: string,
     workPackageId: number,
   ): Promise<void> {
-    const url = `${this.baseUrl}/projects/${projectIdentifier}/work_packages/${workPackageId}/files`;
+    const identifier = await resolveProjectIdentifier(projectIdentifier);
+    const url = `${this.baseUrl}/projects/${identifier}/work_packages/${workPackageId}/files`;
     await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
   }
 

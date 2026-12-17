@@ -18,6 +18,9 @@ command -v jq >/dev/null 2>&1 || {
   exit 1
 }
 
+# true: manual/local stacks (fully configured). false: E2E stacks (customer-minimal, no TE).
+KC_STANDARD_TOKEN_EXCHANGE="${KC_STANDARD_TOKEN_EXCHANGE:-true}"
+
 KEYCLOAK_URL="http://127.0.0.1:8080"
 echo "Waiting for Keycloak at ${KEYCLOAK_URL}..."
 until curl -sf "${KEYCLOAK_URL}/realms/master" >/dev/null; do
@@ -274,9 +277,7 @@ create_oidc_client() {
         directAccessGrantsEnabled: true,
         serviceAccountsEnabled: true,
         attributes: {
-          "oauth2.device.authorization.grant.enabled": "true",
-          "standard.token.exchange.enabled": "true",
-          "standard.token.exchange.enableRefreshRequestedTokenType": "SAME_SESSION"
+          "oauth2.device.authorization.grant.enabled": "true"
         }
       }'
   )"
@@ -338,8 +339,16 @@ inject_standard_token_exchange_attrs() {
     end'
 }
 
-# Idempotent for clients created before TE attrs were in the POST body.
-ensure_standard_token_exchange() {
+# Remove TE attrs so reused kc-postgresql converges to the non-TE E2E stack. Keep in sync with keycloak-te.test.sh.
+strip_standard_token_exchange_attrs() {
+  body="$1"
+  printf '%s' "${body}" | jq -c '
+    .attributes = ((.attributes // {})
+      | del(.["standard.token.exchange.enabled"], .["standard.token.exchange.enableRefreshRequestedTokenType"]))'
+}
+
+# Converge client TE attrs to KC_STANDARD_TOKEN_EXCHANGE (idempotent).
+sync_standard_token_exchange() {
   client_uuid="$1"
   label="$2"
   body="$(
@@ -347,11 +356,15 @@ ensure_standard_token_exchange() {
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \
       -H "${AUTH_H}"
   )"
-  if printf '%s' "${body}" | jq -e '(.attributes // {})["standard.token.exchange.enabled"]' >/dev/null; then
-    echo "Standard token exchange already set on ${label}"
+  if [ "${KC_STANDARD_TOKEN_EXCHANGE}" = "true" ]; then
+    new_body="$(inject_standard_token_exchange_attrs "${body}")"
+  else
+    new_body="$(strip_standard_token_exchange_attrs "${body}")"
+  fi
+  if [ "$(printf '%s' "${new_body}" | jq -S .)" = "$(printf '%s' "${body}" | jq -S .)" ]; then
+    echo "Standard token exchange already ${KC_STANDARD_TOKEN_EXCHANGE} on ${label}"
     return 0
   fi
-  new_body="$(inject_standard_token_exchange_attrs "${body}")"
   code="$(
     curl -sS -o /tmp/kc-te-put.out -w '%{http_code}' -X PUT \
       "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \
@@ -360,10 +373,55 @@ ensure_standard_token_exchange() {
       -d "${new_body}"
   )"
   if [ "${code}" != "204" ] && [ "${code}" != "200" ]; then
-    echo "Failed to enable standard token exchange on ${label} (HTTP ${code}): $(cat /tmp/kc-te-put.out)" >&2
+    echo "Failed to set standard token exchange=${KC_STANDARD_TOKEN_EXCHANGE} on ${label} (HTTP ${code}): $(cat /tmp/kc-te-put.out)" >&2
     return 1
   fi
-  echo "Ensured standard token exchange on ${label}"
+  echo "Set standard token exchange=${KC_STANDARD_TOKEN_EXCHANGE} on ${label}"
+}
+
+# E2E WebDAV harness only: ROPC on the nextcloud client + aud=nextcloud on its tokens
+# (NC user_oidc rejects ROPC tokens that carry only azp).
+ensure_nextcloud_ropc_audience() {
+  client_uuid="$1"
+  body="$(
+    curl -sf "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" -H "${AUTH_H}"
+  )"
+  if ! printf '%s' "${body}" | jq -e '.directAccessGrantsEnabled == true' >/dev/null; then
+    curl -sf -X PUT "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}" \
+      -H "${AUTH_H}" -H "Content-Type: application/json" \
+      -d "$(printf '%s' "${body}" | jq -c '.directAccessGrantsEnabled = true')"
+    echo "Enabled direct access grants on ${KC_NEXTCLOUD_CLIENT_ID}"
+  fi
+  if curl -sf "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}/protocol-mappers/models" \
+    -H "${AUTH_H}" \
+    | jq -e --arg aud "${KC_NEXTCLOUD_CLIENT_ID}" \
+      'any(.[]; .protocolMapper == "oidc-audience-mapper" and ((.config["included.client.audience"] // "") == $aud or .name == "audience-nextcloud"))' \
+      >/dev/null; then
+    echo "Audience mapper already on ${KC_NEXTCLOUD_CLIENT_ID}"
+    return 0
+  fi
+  code="$(
+    curl -sS -o /tmp/kc-aud-mapper.out -w '%{http_code}' -X POST \
+      "${KEYCLOAK_URL}/admin/realms/${KC_REALM_NAME}/clients/${client_uuid}/protocol-mappers/models" \
+      -H "${AUTH_H}" -H "Content-Type: application/json" \
+      -d "$(jq -n --arg aud "${KC_NEXTCLOUD_CLIENT_ID}" '{
+        name: "audience-nextcloud",
+        protocol: "openid-connect",
+        protocolMapper: "oidc-audience-mapper",
+        consentRequired: false,
+        config: {
+          "included.client.audience": $aud,
+          "id.token.claim": "false",
+          "access.token.claim": "true",
+          "introspection.token.claim": "true"
+        }
+      }')"
+  )"
+  if [ "${code}" != "201" ] && [ "${code}" != "409" ]; then
+    echo "Failed to add audience mapper to ${KC_NEXTCLOUD_CLIENT_ID} (HTTP ${code}): $(cat /tmp/kc-aud-mapper.out)" >&2
+    return 1
+  fi
+  echo "Added audience mapper to ${KC_NEXTCLOUD_CLIENT_ID}"
 }
 
 OP_CLIENT_UUID="$(resolve_client_uuid "${KC_OPENPROJECT_CLIENT_ID}")"
@@ -389,9 +447,11 @@ NC_AUD_SCOPE_ID="$(ensure_client_scope "add-nc-aud" "${KC_NEXTCLOUD_CLIENT_ID}")
 add_default_scope_to_client "${NC_CLIENT_UUID}" "${APIV3_SCOPE_ID}" "${KC_NEXTCLOUD_CLIENT_ID}"
 add_default_scope_to_client "${OP_CLIENT_UUID}" "${NC_AUD_SCOPE_ID}" "${KC_OPENPROJECT_CLIENT_ID}"
 
-echo "Ensuring standard token exchange on Nextcloud and OpenProject clients..."
-ensure_standard_token_exchange "${NC_CLIENT_UUID}" "${KC_NEXTCLOUD_CLIENT_ID}"
-ensure_standard_token_exchange "${OP_CLIENT_UUID}" "${KC_OPENPROJECT_CLIENT_ID}"
+echo "Syncing standard token exchange (${KC_STANDARD_TOKEN_EXCHANGE}) on Nextcloud and OpenProject clients..."
+sync_standard_token_exchange "${NC_CLIENT_UUID}" "${KC_NEXTCLOUD_CLIENT_ID}"
+sync_standard_token_exchange "${OP_CLIENT_UUID}" "${KC_OPENPROJECT_CLIENT_ID}"
+
+ensure_nextcloud_ropc_audience "${NC_CLIENT_UUID}"
 
 echo "Keycloak realm setup complete."
 # Readiness marker for the realm-setup probe (shared emptyDir /tmp with keycloak).

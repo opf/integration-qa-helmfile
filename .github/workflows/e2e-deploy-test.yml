@@ -200,6 +200,8 @@ jobs:
           PULLPREVIEW_LOGGER_LEVEL: INFO
           OPENPROJECT_ENTERPRISE_TOKEN: ${{ steps.enterprise_token.outputs.token }}
           INTEGRATION_SETUP_METHOD: ${{ inputs.setup_method }}
+          # E2E runs against the customer-minimal stack (no Keycloak token exchange).
+          SSO_TOKEN_EXCHANGE: "false"
           OPENPROJECT_VERSION: ${{ inputs.openproject_version }}
           OPENPROJECT_BRANCH: ${{ inputs.openproject_branch }}
           NEXTCLOUD_VERSION: ${{ inputs.nextcloud_version }}
@@ -351,7 +353,6 @@ jobs:
       E2E_OLIVER_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       E2E_BOB_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       E2E_FILES_AUTH_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
-      E2E_OP_NC_SERVICE_PASS: ${{ secrets.PULLPREVIEW_USER_PASSWORD }}
       MCP_OAUTH_TOKEN: ${{ secrets.PULLPREVIEW_MCP_TOKEN }}
     steps:
       - name: Checkout
@@ -525,12 +526,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload e2e test results
+      # Videos/traces live in playwright-report; keep only the tiny env handoff here.
+      - name: Upload e2e-env.json
         if: always() && needs.deploy.outputs.live == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: e2e-test-results-${{ inputs.preview_label }}
-          path: e2e/test-results
+          name: e2e-env-${{ inputs.preview_label }}
+          path: e2e/test-results/e2e-env.json
           if-no-files-found: warn
           retention-days: 14
 
