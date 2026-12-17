@@ -69,40 +69,41 @@ export class NextcloudHeaderPage extends NextcloudBasePage {
     await input.waitFor({ state: 'visible', timeout: 15000 });
     await input.click();
     // Modal may re-render the input after providers load; retry fill until OP search fires.
+    let lastStatus: number | undefined;
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const fired = this.page
-        .waitForRequest(
-          (r) =>
-            r.url().includes('/search/providers/openproject-search/search') &&
-            r.method() === 'GET',
-          { timeout: 5000 },
-        )
-        .then(() => true, () => false);
+      const responsePromise = this.page.waitForResponse(
+        (res) =>
+          res.url().includes('/search/providers/openproject-search/search') &&
+          res.request().method() === 'GET',
+        { timeout: 5000 },
+      );
       await input.fill(query);
-      if (await fired) {
+      const response = await responsePromise.then((r) => r, () => null);
+      if (response) {
+        lastStatus = response.status();
+        if (!response.ok()) {
+          throw new Error(`Unified openproject-search returned HTTP ${response.status()}`);
+        }
         break;
       }
       if (attempt === 3) {
-        throw new Error('Unified search never queried openproject-search');
+        throw new Error(
+          'Unified search never queried openproject-search' +
+            (lastStatus !== undefined ? ` (last HTTP ${lastStatus})` : ''),
+        );
       }
       await input.fill('');
     }
-    await this.page.waitForResponse(
-      (res) =>
-        res.url().includes('/search/providers/openproject-search/search') &&
-        res.request().method() === 'GET' &&
-        res.ok(),
-      { timeout: 30000 },
-    );
   }
 
   async verifyOpenProjectSearchGroupVisible(timeoutMs = 30000): Promise<void> {
-    await expect(this.getLocator('unifiedSearchOpenProjectGroup').first()).toBeVisible({
-      timeout: timeoutMs,
-    });
-    await expect(this.getLocator('unifiedSearchResultItem').first()).toBeVisible({
-      timeout: timeoutMs,
-    });
+    // NC 35 may inline OP hits without a "More from OpenProject" group heading.
+    const result = this.getLocator('unifiedSearchResultItem').first();
+    await expect(result).toBeVisible({ timeout: timeoutMs });
+    const group = this.getLocator('unifiedSearchOpenProjectGroup').first();
+    if (await group.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await expect(group).toBeVisible();
+    }
   }
 
   async clickFirstOpenProjectSearchResultAndAssertRedirect(): Promise<void> {

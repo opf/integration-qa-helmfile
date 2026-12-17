@@ -38,15 +38,19 @@ export abstract class OpenProjectBasePage extends BasePage {
     );
   }
 
-  // URL path constants (OP 18.1+ seeds Demo as DEMO)
+  // URL path constants — demo slug is case-insensitive (demo-project | DEMO | demo).
   static readonly URL_PATHS = {
     OPENPROJECT_DOMAIN: openProjectHostPattern,
-    DEMO_PROJECT: /.*\/projects\/(?:demo-project|DEMO).*/,
-    DEMO_PROJECT_SETTINGS_GENERAL: /.*\/projects\/(?:demo-project|DEMO)\/settings\/general.*/,
-    DEMO_PROJECT_STORAGES_EXTERNAL: /.*\/projects\/(?:demo-project|DEMO)\/settings\/project_storages\/external_file_storages.*/,
-    DEMO_PROJECT_STORAGES_NEW: /.*\/projects\/(?:demo-project|DEMO)\/settings\/project_storages\/new.*/,
-    DEMO_PROJECT_WORK_PACKAGE: /.*\/projects\/(?:demo-project|DEMO)\/work_packages\/\d+(?!\/files).*/,
-    DEMO_PROJECT_WORK_PACKAGE_FILES: /.*\/projects\/(?:demo-project|DEMO)\/work_packages\/\d+\/files.*/,
+    DEMO_PROJECT: /.*\/projects\/(?:demo-project|DEMO|demo)(?:\/|$|\?|#).*/i,
+    DEMO_PROJECT_SETTINGS_GENERAL: /.*\/projects\/(?:demo-project|DEMO|demo)\/settings\/general.*/i,
+    DEMO_PROJECT_STORAGES_EXTERNAL:
+      /.*\/projects\/(?:demo-project|DEMO|demo)\/settings\/project_storages\/external_file_storages.*/i,
+    DEMO_PROJECT_STORAGES_NEW: /.*\/projects\/(?:demo-project|DEMO|demo)\/settings\/project_storages\/new.*/i,
+    // OP 18.1+ may use semantic WP refs (DEMO-17) as well as numeric ids.
+    DEMO_PROJECT_WORK_PACKAGE:
+      /.*\/projects\/(?:demo-project|DEMO|demo)\/work_packages\/(?:\d+|[A-Za-z][\w-]*-\d+)(?!\/files).*/i,
+    DEMO_PROJECT_WORK_PACKAGE_FILES:
+      /.*\/projects\/(?:demo-project|DEMO|demo)\/work_packages\/(?:\d+|[A-Za-z][\w-]*-\d+)\/files.*/i,
     ADMIN_SETTINGS_STORAGES: /.*\/admin\/settings\/storages\/?$/,
     ADMIN_STORAGE_PROJECTS: /.*\/admin\/settings\/storages\/\d+\/project_storages\/?(?:\?.*)?$/,
     ADMIN_STORAGE_PROJECTS_NEW: /.*\/admin\/settings\/storages\/\d+\/project_storages\/new\/?(?:\?.*)?$/,
@@ -71,28 +75,40 @@ export abstract class OpenProjectBasePage extends BasePage {
    * Wait for URL to match demo project pattern
    */
   async waitForDemoProjectUrl(timeout: number = 15000): Promise<void> {
-    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT, { timeout });
+    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT, {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
   }
 
   /**
    * Wait for URL to match demo project settings general pattern
    */
   async waitForDemoProjectSettingsGeneralUrl(timeout: number = 15000): Promise<void> {
-    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_SETTINGS_GENERAL, { timeout });
+    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_SETTINGS_GENERAL, {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
   }
 
   /**
    * Wait for URL to match demo project storages external pattern
    */
   async waitForDemoProjectStoragesExternalUrl(timeout: number = 15000): Promise<void> {
-    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_STORAGES_EXTERNAL, { timeout });
+    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_STORAGES_EXTERNAL, {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
   }
 
   /**
    * Wait for URL to match demo project storages new pattern
    */
   async waitForDemoProjectStoragesNewUrl(timeout: number = 15000): Promise<void> {
-    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_STORAGES_NEW, { timeout });
+    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_STORAGES_NEW, {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
   }
 
   /**
@@ -118,7 +134,10 @@ export abstract class OpenProjectBasePage extends BasePage {
    * Wait for demo project work package details URL (not the Files tab)
    */
   async waitForDemoProjectWorkPackageUrl(timeout: number = 15000): Promise<void> {
-    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_WORK_PACKAGE, { timeout });
+    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_WORK_PACKAGE, {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
   }
 
   /**
@@ -139,7 +158,10 @@ export abstract class OpenProjectBasePage extends BasePage {
    * Wait for demo project work package files URL (`.../work_packages/:id/files`).
    */
   async waitForDemoProjectWorkPackageFilesUrl(timeout: number = 15000): Promise<void> {
-    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_WORK_PACKAGE_FILES, { timeout });
+    await this.page.waitForURL(OpenProjectBasePage.URL_PATHS.DEMO_PROJECT_WORK_PACKAGE_FILES, {
+      timeout,
+      waitUntil: 'domcontentloaded',
+    });
   }
 
   /** True when the current URL is the dedicated WP Files route. */

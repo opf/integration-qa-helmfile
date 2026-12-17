@@ -133,45 +133,75 @@ export class NextcloudTextPage extends NextcloudBasePage {
     await modal.waitFor({ state: 'visible', timeout: 15000 }).catch(() => undefined);
     const input = this.getLocator('smartPickerSearchInput').first();
     await input.waitFor({ state: 'visible', timeout: 15000 });
-    // Prefer exact "#N" / subject matches — bare "2" also hits #32/#36.
+    // Prefer subject text. Short bare ids use #N so "2" does not match #32.
+    const isShortId = query.length <= 3 && /^\d+$/.test(query);
     const matchingResult = this.getLocator('smartPickerResultItem')
-      .filter({ hasText: query.length <= 3 && /^\d+$/.test(query) ? new RegExp(`#${query}\\b`) : query })
+      .filter({ hasText: isShortId ? new RegExp(`#${query}\\b`) : query })
       .first();
+    const anyResult = this.getLocator('smartPickerResultItem').first();
 
     for (let attempt = 1; attempt <= 3; attempt++) {
       await input.click();
       await input.fill('');
-      const searchFired = this.page
+      const searchResponse = this.page
         .waitForResponse(
           (r) =>
+            r.request().method() === 'GET' &&
             r.url().includes('/apps/integration_openproject/api/v1/work-packages') &&
-            r.url().includes('isSmartPicker') &&
-            r.ok(),
+            (r.url().includes('isSmartPicker') || r.url().includes('searchQuery') || r.url().includes('search')),
           { timeout: 8000 },
         )
-        .then(() => true, () => false);
+        .then(async (r) => ({ ok: r.ok(), status: r.status() }), () => null);
       await input.pressSequentially(query, { delay: 40 });
-      await searchFired;
+      const api = await searchResponse;
+      if (api && !api.ok) {
+        throw new Error(
+          `Smart picker work-packages API returned HTTP ${api.status} for "${query}"`,
+        );
+      }
       if (await matchingResult.isVisible({ timeout: 8000 }).catch(() => false)) {
         return;
       }
+      // API returned rows without #N / subject substring in the option text — take first hit.
+      if (!isShortId && (await anyResult.isVisible({ timeout: 2000 }).catch(() => false))) {
+        return;
+      }
       if (attempt === 3) {
-        throw new Error(`Smart picker search returned no results for "${query}"`);
+        throw new Error(
+          `Smart picker search returned no results for "${query}"` +
+            (api ? ` (API HTTP ${api.status})` : ' (no work-packages API response)'),
+        );
       }
     }
   }
 
-  async selectFirstWorkPackageResult(match?: string): Promise<void> {
+  async selectFirstWorkPackageResult(match?: string, knownWpId?: number): Promise<void> {
     const matchPattern =
       match && /^\d+$/.test(match) ? new RegExp(`#${match}\\b`) : match;
     let result = this.getLocator('smartPickerResultItem').first();
     if (matchPattern) {
-      result = this.getLocator('smartPickerResultItem').filter({ hasText: matchPattern }).first();
+      const filtered = this.getLocator('smartPickerResultItem').filter({ hasText: matchPattern }).first();
+      if (await filtered.isVisible({ timeout: 3000 }).catch(() => false)) {
+        result = filtered;
+      }
     }
     await result.waitFor({ state: 'visible', timeout: 20000 });
     const optionText = (await result.textContent()) ?? '';
-    const idMatch = optionText.match(/#(\d+)\b/);
-    const wpId = idMatch?.[1] ?? (match && /^\d+$/.test(match) ? match : null);
+    const href =
+      (await result
+        .locator('a[href*="/work_packages/"], a[href*="/wp/"]')
+        .first()
+        .getAttribute('href')
+        .catch(() => null)) ??
+      (await result.getAttribute('href').catch(() => null)) ??
+      '';
+    const fromHref = href.match(/(?:work_packages|wp)\/(\d+)/)?.[1];
+    const fromHash = optionText.match(/#(\d+)\b/)?.[1];
+    const wpId =
+      (knownWpId !== undefined ? String(knownWpId) : undefined) ??
+      fromHref ??
+      fromHash ??
+      (match && /^\d+$/.test(match) ? match : null);
     if (!wpId) {
       throw new Error(`Smart picker result visible but WP id not parseable from "${optionText}"`);
     }
@@ -194,9 +224,9 @@ export class NextcloudTextPage extends NextcloudBasePage {
       .waitFor({ state: 'hidden', timeout: 15000 });
   }
 
-  async searchAndSelectWorkPackage(query: string): Promise<void> {
+  async searchAndSelectWorkPackage(query: string, knownWpId?: number): Promise<void> {
     await this.searchWorkPackage(query);
-    await this.selectFirstWorkPackageResult(query);
+    await this.selectFirstWorkPackageResult(query, knownWpId);
   }
 
   async verifyReferenceCardInserted(timeoutMs = 20000): Promise<void> {

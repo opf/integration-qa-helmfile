@@ -731,6 +731,57 @@ export interface CreateWorkPackageOptions {
   typeName?: string;
 }
 
+/** First work package id in a project (by identifier or name), or undefined if empty. */
+export async function findFirstWorkPackageIdInProject(
+  projectIdentifierOrName: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<number | undefined> {
+  const project = await findProjectByIdentifierOrName(projectIdentifierOrName, credentials);
+  if (!project) {
+    throw new Error(`Project not found: ${projectIdentifierOrName}`);
+  }
+
+  const filters = JSON.stringify([
+    { project: { operator: '=', values: [String(project.id)] } },
+  ]);
+  const collection = await apiRequest<{
+    _embedded?: { elements?: Array<{ id: number }> };
+  }>(
+    `/work_packages?filters=${encodeURIComponent(filters)}&pageSize=1`,
+    'GET',
+    credentials,
+  );
+  return collection._embedded?.elements?.[0]?.id;
+}
+
+/** Find a work package id by exact subject within a project (API — not display DEMO-N labels). */
+export async function findWorkPackageIdBySubject(
+  subject: string,
+  projectIdentifierOrName = 'demo-project',
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<number | undefined> {
+  const project = await findProjectByIdentifierOrName(projectIdentifierOrName, credentials);
+  if (!project) {
+    throw new Error(`Project not found: ${projectIdentifierOrName}`);
+  }
+
+  // Subject filter only allows `~` (contains), not `=`.
+  const filters = JSON.stringify([
+    { project: { operator: '=', values: [String(project.id)] } },
+    { subject: { operator: '~', values: [subject] } },
+  ]);
+  const collection = await apiRequest<{
+    _embedded?: { elements?: Array<{ id: number; subject?: string }> };
+  }>(
+    `/work_packages?filters=${encodeURIComponent(filters)}&pageSize=20`,
+    'GET',
+    credentials,
+  );
+  const match = collection._embedded?.elements?.find((wp) => wp.subject === subject)
+    ?? collection._embedded?.elements?.[0];
+  return match?.id;
+}
+
 /** Create a work package via API; returns the new id. */
 export async function createWorkPackage(
   options: CreateWorkPackageOptions,

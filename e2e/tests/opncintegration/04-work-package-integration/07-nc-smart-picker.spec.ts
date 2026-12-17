@@ -5,12 +5,12 @@ import {
   NextcloudTalkPage,
 } from '../../../pageobjects/nextcloud';
 import {
-  createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
+import { createWorkPackage } from '../../../utils/openproject-api';
 import { uploadNextcloudFile, deleteNextcloudFile } from '../../../utils/nextcloud-api';
 import { logInfo, logError, logWarn } from '../../../utils/logger';
 import { getErrorMessage } from '../../../utils/error-utils';
@@ -58,8 +58,13 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
       logInfo('TC-2248', 'Setup: preparing user and uploading Text document %s', docName);
       try {
         await prepareIntegrationUserForDemoStorage(page, { ampf: false });
-        workPackageId = await createIsolatedDemoWorkPackage('NC smart picker');
-        searchQuery = String(workPackageId);
+        // Search by unique subject — NC rows often omit #dbId (show DEMO-N instead).
+        searchQuery = `NC smart picker ${Date.now()}`;
+        const created = await createWorkPackage({
+          projectIdentifier: 'demo-project',
+          subject: searchQuery,
+        });
+        workPackageId = created.id;
         await uploadNextcloudFile(docName, DOC_BODY, user);
       } catch (error: unknown) {
         logError('TC-2248', 'Setup failed:', getErrorMessage(error));
@@ -92,7 +97,7 @@ test.describe('Work Package Integration - Smart Picker in Text and Talk', dualSe
         'Select the target work package and verify rich reference card is inserted',
         async () => {
           logInfo('TC-2248', 'Step 4: Selecting WP and verifying rich reference card');
-          await textPage.selectFirstWorkPackageResult(searchQuery);
+          await textPage.selectFirstWorkPackageResult(searchQuery, workPackageId);
           await textPage.verifyReferenceCardInserted();
         },
       );

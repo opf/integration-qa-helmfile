@@ -86,6 +86,11 @@ export class OpenProjectAdminStoragesPage extends OpenProjectBasePage {
     await tab.waitFor({ state: 'visible', timeout: 15000 });
     await tab.click();
     await this.waitForAdminStorageProjectsUrl();
+    // Primer tab switch can lag behind the URL — wait for Add projects or the table.
+    await Promise.race([
+      this.getLocator('adminStoragesAddProjectsButton').first().waitFor({ state: 'visible', timeout: 15000 }),
+      this.getLocator('adminStoragesProjectsTable').first().waitFor({ state: 'visible', timeout: 15000 }),
+    ]);
   }
 
   projectLinkInTable(projectName: string) {

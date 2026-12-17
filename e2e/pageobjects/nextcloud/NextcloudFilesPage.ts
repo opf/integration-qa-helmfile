@@ -2,6 +2,32 @@ import { expect, Locator, Page } from '@playwright/test';
 import { NextcloudBasePage } from './NextcloudBasePage';
 import { escapeForRegex } from '../../utils/url-helpers';
 
+/** Dig numeric WP id out of NC create/work-packages JSON (shape varies by app version). */
+function extractWorkPackageIdFromCreateBody(body: unknown): number | undefined {
+  if (!body || typeof body !== 'object') return undefined;
+  const record = body as Record<string, unknown>;
+
+  for (const key of ['id', 'workPackageId', 'workpackageId']) {
+    const raw = record[key];
+    const parsed = typeof raw === 'number' ? raw : Number.parseInt(String(raw ?? ''), 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+
+  for (const nestKey of ['workpackage', 'workPackage', 'body', 'data', '_embedded']) {
+    const nested = record[nestKey];
+    const fromNested = extractWorkPackageIdFromCreateBody(nested);
+    if (fromNested) return fromNested;
+  }
+
+  const selfHref = (record._links as { self?: { href?: string } } | undefined)?.self?.href;
+  if (typeof selfHref === 'string') {
+    const fromHref = selfHref.match(/work_packages\/(\d+)/);
+    if (fromHref) return Number.parseInt(fromHref[1], 10);
+  }
+
+  return undefined;
+}
+
 /** Nextcloud Files app — OpenProject folder + Link to work package flows. */
 export class NextcloudFilesPage extends NextcloudBasePage {
   constructor(page: Page) {
@@ -254,7 +280,8 @@ export class NextcloudFilesPage extends NextcloudBasePage {
 
   /**
    * Resolve the numeric WP id from a linked sidebar card.
-   * Prefers the element id (`workpackage-N`), falls back to `#N` in text content.
+   * Prefer element id / href / `#N` — never digits from semantic labels like DEMO-25
+   * (project sequence ≠ database id).
    */
   async getLinkedWorkPackageId(matchText: string): Promise<number> {
     const item = this.getLinkedWorkPackageItem(matchText);
@@ -264,6 +291,17 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     const fromAttr = idAttr?.match(/^workpackage-(\d+)$/);
     if (fromAttr) {
       return parseInt(fromAttr[1], 10);
+    }
+
+    const href =
+      (await item
+        .locator('a[href*="/work_packages/"], a[href*="/wp/"]')
+        .first()
+        .getAttribute('href')
+        .catch(() => null)) ?? '';
+    const fromHref = href.match(/(?:work_packages|wp)\/(\d+)/);
+    if (fromHref) {
+      return parseInt(fromHref[1], 10);
     }
 
     const itemText = await item.textContent();
@@ -338,13 +376,17 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     await expect(selected).toContainText(value, { timeout: 10000 });
   }
 
+  /**
+   * Create a work package from the NC sidebar modal.
+   * Returns the OP database id from the create API response when present.
+   */
   async createWorkPackageFromModal(data: {
     project?: string;
     subject: string;
     type?: string;
     status?: string;
     description?: string;
-  }): Promise<void> {
+  }): Promise<number | undefined> {
     const modal = this.getLocator('createWorkPackageModal').first();
     await modal.waitFor({ state: 'visible', timeout: 15000 });
 
@@ -435,8 +477,25 @@ export class NextcloudFilesPage extends NextcloudBasePage {
       const submitBtn = modal.locator('.create-workpackage-form--button--create').first();
       await submitBtn.waitFor({ state: 'visible', timeout: 10000 });
       await expect(submitBtn).toBeEnabled({ timeout: 10000 });
+
+      const createResponse = this.page.waitForResponse(
+        (r) =>
+          r.request().method() === 'POST' &&
+          r.url().includes('/apps/integration_openproject/api/v1/create/work-packages'),
+        { timeout: 20000 },
+      );
       await submitBtn.click();
+      const response = await createResponse;
       await modal.waitFor({ state: 'hidden', timeout: 20000 });
+
+      if (!response.ok()) {
+        return undefined;
+      }
+      try {
+        return extractWorkPackageIdFromCreateBody(await response.json());
+      } catch {
+        return undefined;
+      }
     } finally {
       await this.page.unroute(createWpRoute).catch(() => undefined);
     }
