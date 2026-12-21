@@ -18,4 +18,5 @@ Bootstrap rules:
 - Use `logDebug` / `logInfo` / `logWarn` / `logError`, typed catches, and `getErrorMessage`.
 - Never use `waitForTimeout`; wait on URL/locator/response/`expect.poll` (see openproject-e2e.md Waiting).
 - For OpenProject/Nextcloud integration details, especially SSO user provisioning, oauth2 vs sso-external gating (`SETUP_METHOD` / override.yaml), and file-link cleanup, follow the canonical guide.
+- Specs run in parallel on one shared stack (CI `E2E_WORKERS=2`): a spec that changes shared state needs a Playwright lock, file/link specs use their own work package and unique names, and run-once-at-end specs go in `op-teardown-tests`; see openproject-e2e.md Parallel workers, locks and sharding.
 - Never change Helm/chart/setup configuration to make a failing E2E pass; see `AGENTS.md` Editing Standards and openproject-e2e.md Environment.
