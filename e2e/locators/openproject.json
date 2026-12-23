@@ -48,6 +48,16 @@
         }
       }
     },
+    "signInTextLegacy": {
+      "by": "getByRole",
+      "value": {
+        "role": "heading",
+        "name": "Sign in",
+        "options": {
+          "exact": true
+        }
+      }
+    },
     "forgotPasswordLink": {
       "by": "getByRole",
       "value": {
@@ -57,7 +67,7 @@
     },
     "keycloakAuthButton": {
       "by": "locator",
-      "value": "a.auth-provider-keycloak[href*='/auth/keycloak']"
+      "value": "a.auth-provider-keycloak[href*='keycloak']"
     },
     "loginForm": {
       "by": "locator",
