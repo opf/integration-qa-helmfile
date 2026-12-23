@@ -28,6 +28,7 @@ setup.beforeAll(() => {
 
 setup('storage-admin persona', async ({ page }) => {
   await loginOpenProjectAsStorageAdmin(page, { cold: true });
+  // SSO login also captures Nextcloud so health checks run as an OIDC user.
   await savePersona(page.context(), 'storage-admin', 'base');
   expect(personaFileExists('storage-admin', 'base')).toBe(true);
 });

@@ -13,7 +13,7 @@ import {
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
-  DEMO_WORK_PACKAGE_ID,
+  demoProbeWorkPackageId,
   ensureFilesTabNextcloudConnected,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
@@ -64,15 +64,16 @@ test.describe('OAuth Access Token Silent Refresh', oauth2Tags, () => {
             OLIVER_OAUTH_USER.password,
           );
           await homePage.waitForReady();
-          await filesTab.navigateToDemoProjectWorkPackage(DEMO_WORK_PACKAGE_ID);
+          const probeWpId = await demoProbeWorkPackageId();
+          await filesTab.navigateToDemoProjectWorkPackage(probeWpId);
           await filesTab.openWorkPackageFilesTabIfNeeded();
           await ensureFilesTabNextcloudConnected(
             page,
             filesTab,
-            DEMO_WORK_PACKAGE_ID,
+            probeWpId,
             OLIVER_OAUTH_USER,
           );
-          await filesTab.waitForNextcloudFilesSectionConnected(DEMO_WORK_PACKAGE_ID);
+          await filesTab.waitForNextcloudFilesSectionConnected(probeWpId);
         },
       );
 
@@ -89,7 +90,7 @@ test.describe('OAuth Access Token Silent Refresh', oauth2Tags, () => {
         'Trigger a file operation in OpenProject Files tab requiring Nextcloud communication',
         async () => {
           logInfo('TC-2258', 'Step 3: Reloading Files tab to force NC communication');
-          await filesTab.navigateToDemoProjectWorkPackageFiles(DEMO_WORK_PACKAGE_ID);
+          await filesTab.navigateToDemoProjectWorkPackageFiles(await demoProbeWorkPackageId());
           await filesTab.openWorkPackageFilesTabIfNeeded();
           // Click Link existing files to exercise storage API with expired access token.
           const linkExisting = filesTab.getLocator('linkExistingFilesButton').first();
@@ -108,7 +109,7 @@ test.describe('OAuth Access Token Silent Refresh', oauth2Tags, () => {
           logInfo('TC-2258', 'Step 4: Asserting no Nextcloud login prompt after refresh');
           const loginPrompt = filesTab.getStorageLoginPromptLocator();
           await expect(loginPrompt).toBeHidden({ timeout: 10000 });
-          await filesTab.waitForNextcloudFilesSectionConnected(DEMO_WORK_PACKAGE_ID, {
+          await filesTab.waitForNextcloudFilesSectionConnected(await demoProbeWorkPackageId(), {
             timeoutMs: 60_000,
           });
         },

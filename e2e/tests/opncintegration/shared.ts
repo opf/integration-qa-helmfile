@@ -6,6 +6,7 @@ import {
   NC_ADMIN_USER,
   OLIVER_OAUTH_USER,
   OP_ADMIN_USER,
+  SSO_STORAGE_ADMIN_USER,
   type TestUser,
 } from '../../utils/test-users';
 import { logInfo, logWarn } from '../../utils/logger';
@@ -39,6 +40,7 @@ import {
   setUserAdmin,
 } from '../../utils/openproject-api';
 import {
+  ensureKeycloakRealmUser,
   ensureNextcloudLocalUser,
   isNextcloudUserConnectedToOpenProject,
   waitForAmpfFolderVisibleToUser,
@@ -59,6 +61,13 @@ import {
   E2E_NO_FILES_ROLE,
   runAutomaticallyManagedStorageSync,
 } from '../../utils/openproject-oauth-tokens';
+import {
+  ampfProjectFolder,
+  demoProbeWorkPackageId,
+  demoProject,
+} from '../../utils/seeded-data';
+
+export { ampfProjectFolder, demoProbeWorkPackageId, demoProject, scrumProject } from '../../utils/seeded-data';
 
 export type { SessionOptions } from '../../utils/auth-session';
 
@@ -78,7 +87,6 @@ export const keepBothSiblingPattern = (() => {
   const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`${escape(stem)} \\(\\d+\\)${escape(ext)}`);
 })();
-export const ampProjectFolder = 'Demo project (1)';
 export const replacedFileBody = Buffer.from(
   `## collision-replace-marker\nReplaced body ${Date.now()}\n`,
   'utf8'
@@ -107,8 +115,9 @@ export async function cleanupCollisionArtifacts(workPackageId: number): Promise<
     }
 
     try {
-      await deleteUploadedTestFile(name, ampProjectFolder, integrationBrowserUser());
-      logInfo(`[Cleanup] Deleted ${name} from ${ampProjectFolder}`);
+      const folder = await ampfProjectFolder();
+      await deleteUploadedTestFile(name, folder, integrationBrowserUser());
+      logInfo(`[Cleanup] Deleted ${name} from ${folder}`);
     } catch (err: unknown) {
       logWarn(`[Cleanup] Failed to delete ${name} from Nextcloud:`, err);
     }
@@ -116,12 +125,16 @@ export async function cleanupCollisionArtifacts(workPackageId: number): Promise<
 }
 
 /** Create a Demo-project work package for parallel-safe Files-tab / link tests. */
-export async function createIsolatedDemoWorkPackage(label: string): Promise<number> {
+export async function createIsolatedDemoWorkPackage(
+  label: string,
+): Promise<{ id: number; subject: string }> {
+  const project = await demoProject();
+  const subject = `${label} ${Date.now()}`;
   const created = await createWorkPackage({
-    projectIdentifier: 'demo-project',
-    subject: `${label} ${Date.now()}`,
+    projectIdentifier: project.identifier,
+    subject,
   });
-  return created.id;
+  return { id: created.id, subject };
 }
 
 export async function deleteIsolatedDemoWorkPackage(
@@ -156,12 +169,13 @@ export async function withAliceIdentifier<T>(
 }
 
 export async function ensureAliceIsDemoProjectMember(): Promise<void> {
+  const project = await demoProject();
   await withAliceIdentifier((identifier) =>
-    ensureUserIsProjectMember(identifier, 'demo-project')
+    ensureUserIsProjectMember(identifier, project.identifier)
   );
 }
 
-/** Baseline: Alice is a plain SSO member, never an OP admin (admin UI uses the OP admin persona). */
+/** Baseline: Alice is a plain SSO member, never an OP admin (admin UI uses storage-admin). */
 export async function ensureAliceIsNotAdmin(): Promise<void> {
   await withAliceIdentifier(async (identifier) => {
     const user = await findOpenProjectUser(identifier);
@@ -211,9 +225,51 @@ export function dualSetupSquashCase(
 
 async function uiLoginOpenProjectAsStorageAdmin(page: Page): Promise<OpenProjectHomePage> {
   const loginPage = new OpenProjectLoginPage(page);
-  const homePage = await loginPage.login(OP_ADMIN_USER.username, OP_ADMIN_USER.password);
+  const homePage = new OpenProjectHomePage(page);
+
+  if (isOauth2Setup()) {
+    await loginPage.login(OP_ADMIN_USER.username, OP_ADMIN_USER.password);
+    await homePage.waitForReady();
+    return homePage;
+  }
+
+  await ensureKeycloakRealmUser(SSO_STORAGE_ADMIN_USER);
+  await loginPage.navigateTo();
+  const keycloakLoginPage = await loginPage.clickKeycloakAuthButton();
+  await keycloakLoginPage.loginAsUser(
+    SSO_STORAGE_ADMIN_USER.username,
+    SSO_STORAGE_ADMIN_USER.password,
+  );
+  await homePage.waitForReady();
+  await elevateSsoStorageAdmin();
+  // Reload so Rails picks up the admin flag on this session.
+  await homePage.navigateTo();
+  await homePage.waitForReady();
+  await homePage.navigateToAdminStoragesSettings();
+  await homePage.waitForAdminStoragesSettingsUrl();
+  await captureNextcloudIntoContext(page, SSO_STORAGE_ADMIN_USER);
+  await homePage.navigateTo();
   await homePage.waitForReady();
   return homePage;
+}
+
+/** After Keycloak JIT, elevate the dedicated SSO storage admin. Alice stays non-admin. */
+async function elevateSsoStorageAdmin(): Promise<void> {
+  await expect
+    .poll(async () => Boolean(await findOpenProjectUser(SSO_STORAGE_ADMIN_USER.username)), {
+      timeout: 20_000,
+    })
+    .toBe(true);
+  const user = await findOpenProjectUser(SSO_STORAGE_ADMIN_USER.username);
+  if (!user) {
+    throw new Error(
+      `OpenProject user for ${SSO_STORAGE_ADMIN_USER.username} not found via API after Keycloak login`,
+    );
+  }
+  if (!user.admin) {
+    await setUserAdmin(user.id, true);
+    logInfo('Elevated SSO storage admin %s (id=%s)', SSO_STORAGE_ADMIN_USER.username, user.id);
+  }
 }
 
 async function uiLoginOpenProjectAsIntegrationUser(page: Page): Promise<OpenProjectHomePage> {
@@ -316,7 +372,8 @@ async function captureOpenProjectIntoContext(
 }
 
 /**
- * Admin session for project-storage specs: local OpenProject admin on every setup method.
+ * Admin session for project-storage specs.
+ * oauth2: local OpenProject admin. sso-external: Keycloak `storageadmin` elevated to OP admin.
  * Restores `storage-admin` storageState unless `{ cold: true }`.
  */
 export async function loginOpenProjectAsStorageAdmin(
@@ -333,6 +390,9 @@ export async function loginOpenProjectAsStorageAdmin(
   // Restore only swaps cookies — land on OP before elevate/ready checks.
   if (!options.cold) {
     await homePage.navigateTo();
+    await recoverRestoredOpenProjectSession(page, 'storage-admin', async () => {
+      await uiLoginOpenProjectAsStorageAdmin(page);
+    });
   }
   await homePage.waitForReady({ dismissOnboarding: false });
   return homePage;
@@ -394,7 +454,7 @@ export async function ensureOliverConnectedViaNextcloudPersonalSettings(
 /** When a restored persona lands on /login, invalidate and re-login once. */
 async function recoverRestoredOpenProjectSession(
   page: Page,
-  persona: Extract<AuthPersona, 'integration' | 'secondary'>,
+  persona: Extract<AuthPersona, 'integration' | 'secondary' | 'storage-admin'>,
   uiLogin: () => Promise<void>,
 ): Promise<void> {
   const onLoginUrl = /\/login(?:\?|$|\/)/.test(page.url());
@@ -636,9 +696,6 @@ export async function ensureAmpfStorageSynced(page: Page): Promise<void> {
   await page.context().clearCookies();
 }
 
-/** Demo project WP used for Files-tab storage OAuth / health probes. */
-export const DEMO_WORK_PACKAGE_ID = 2;
-
 export type PrepareIntegrationUserOptions = {
   /**
    * When true (oauth2), leave an OpenProject browser session as Oliver.
@@ -672,12 +729,13 @@ export async function prepareIntegrationUserForDemoStorage(
   if (isOauth2Setup()) {
     await ensureOpenProjectLocalUser(OLIVER_OAUTH_USER);
     await ensureNextcloudLocalUser(OLIVER_OAUTH_USER);
-    await ensureUserIsProjectMember(OLIVER_OAUTH_USER.username, 'demo-project', 'Member');
+    const demo = await demoProject();
+    await ensureUserIsProjectMember(OLIVER_OAUTH_USER.username, demo.identifier, 'Member');
 
-    const storageLinked = await isProjectNextcloudStorageLinked('demo-project');
+    const storageLinked = await isProjectNextcloudStorageLinked(demo.identifier);
     if (!storageLinked) {
       await loginOpenProjectAsStorageAdmin(page);
-      await ensureProjectHasNextcloudStorage('demo-project', page);
+      await ensureProjectHasNextcloudStorage(demo.identifier, page);
     } else {
       logInfo('Demo project Nextcloud storage already linked (API); skipping admin UI');
     }
@@ -687,7 +745,7 @@ export async function prepareIntegrationUserForDemoStorage(
     await page.context().clearCookies();
     await ensureOliverConnectedViaNextcloudPersonalSettings(page);
 
-    await waitForNextcloudStorageHealthy('demo-project', { requireProjectFolder: needAmpf });
+    await waitForNextcloudStorageHealthy(demo.identifier, { requireProjectFolder: needAmpf });
     if (needAmpf) {
       // OP→NC storage OAuth so AMPF has a remote identity (real user path, not ACL inject).
       await loginOpenProjectAsIntegrationUser(page);
@@ -695,14 +753,16 @@ export async function prepareIntegrationUserForDemoStorage(
       await ensureFilesTabNextcloudConnected(
         page,
         filesTab,
-        DEMO_WORK_PACKAGE_ID,
+        await demoProbeWorkPackageId(),
         OLIVER_OAUTH_USER,
       );
       await page.context().clearCookies();
 
       // Product AMPF sync only — no test-side ACL grants.
       await ensureAmpfStorageSynced(page);
-      await waitForAmpfFolderVisibleToUser(OLIVER_OAUTH_USER, { projectFolder: ampProjectFolder });
+      await waitForAmpfFolderVisibleToUser(OLIVER_OAUTH_USER, {
+        projectFolder: await ampfProjectFolder(),
+      });
     }
 
     if (!openProjectSession) {
@@ -716,12 +776,13 @@ export async function prepareIntegrationUserForDemoStorage(
   }
 
   await ensureAliceIsDemoProjectMember();
-  if (!(await isProjectNextcloudStorageLinked('demo-project'))) {
+  const demo = await demoProject();
+  if (!(await isProjectNextcloudStorageLinked(demo.identifier))) {
     await loginOpenProjectAsStorageAdmin(page);
-    await ensureProjectHasNextcloudStorage('demo-project', page);
+    await ensureProjectHasNextcloudStorage(demo.identifier, page);
     await page.context().clearCookies();
   }
-  await waitForNextcloudStorageHealthy('demo-project', { requireProjectFolder: needAmpf });
+  await waitForNextcloudStorageHealthy(demo.identifier, { requireProjectFolder: needAmpf });
   const homePage = await loginOpenProjectAsIntegrationUser(page);
   return { homePage, user };
 }

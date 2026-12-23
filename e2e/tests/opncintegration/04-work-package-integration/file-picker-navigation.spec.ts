@@ -7,7 +7,7 @@ import { deleteWorkPackageFileLinksByName } from '../../../utils/openproject-api
 import { seedAmpfFolderWithFile } from '../../../utils/nextcloud-api';
 import { logInfo } from '../../../utils/logger';
 import {
-  ampProjectFolder,
+  ampfProjectFolder,
   createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
   dualSetupSquashCase,
@@ -69,7 +69,7 @@ test.describe('Work Package Integration - File Picker Navigation', dualSetupTags
         await homePage.waitForReady();
       });
 
-      workPackageId = await createIsolatedDemoWorkPackage('File-picker navigation');
+      workPackageId = (await createIsolatedDemoWorkPackage('File-picker navigation')).id;
       const wpId = workPackageId;
 
       await test.step('Open a work package in the project', async () => {
@@ -85,8 +85,9 @@ test.describe('Work Package Integration - File Picker Navigation', dualSetupTags
       });
 
       // Seed after Files-tab connect so AMPF user ACLs / groupfolders mounts have settled.
+      const projectFolder = await ampfProjectFolder();
       await seedAmpfFolderWithFile({
-        projectFolder: ampProjectFolder,
+        projectFolder,
         folderName: AMPERSAND_FOLDER,
         fileName: SEEDED_FILE,
         user,
@@ -105,7 +106,7 @@ test.describe('Work Package Integration - File Picker Navigation', dualSetupTags
       await test.step('Navigate to the folder named with an & symbol in it', async () => {
         logInfo('File-picker nav', 'Step 5: Navigating into %s folder', AMPERSAND_FOLDER);
         // oauth2 PullPreview may lack AMPF projectFolder registration — open via home mount.
-        await filePicker.ensureAtAmpfProjectFolder(ampProjectFolder);
+        await filePicker.ensureAtAmpfProjectFolder(projectFolder);
         await filePicker.navigateIntoFolder(AMPERSAND_FOLDER);
         await expect(
           filePicker.getLocator('filesPickerBreadcrumb').filter({ hasText: AMPERSAND_FOLDER }).first()

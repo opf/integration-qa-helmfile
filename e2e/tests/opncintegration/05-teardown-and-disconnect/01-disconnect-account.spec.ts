@@ -8,7 +8,7 @@ import {
 import { OLIVER_OAUTH_USER } from '../../../utils/test-users';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
-import { ampProjectFolder, prepareIntegrationUserForDemoStorage } from '../shared';
+import { ampfProjectFolder, prepareIntegrationUserForDemoStorage } from '../shared';
 
 test.describe('Teardown & Disconnect - OAuth2 Account Disconnection', oauth2Tags, () => {
   test.describe.configure({ timeout: 300_000, lock: 'oliver-oauth' });
@@ -70,7 +70,7 @@ test.describe('Teardown & Disconnect - OAuth2 Account Disconnection', oauth2Tags
           await filesPage.navigateToFiles();
           await filesPage.waitForReady();
           await filesPage.openFolder('OpenProject');
-          await filesPage.selectFolder(ampProjectFolder);
+          await filesPage.selectFolder(await ampfProjectFolder());
           await filesPage.clickLinkToWorkPackage();
           await filesPage.waitForNoConnectionModal(20000);
           await expect(filesPage.getNoConnectionTextLocator()).toBeVisible();

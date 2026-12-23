@@ -76,7 +76,7 @@ test.describe('Connection & Auth - OAuth2 Files Tab Authorization', oauth2Tags, 
         ]);
         await ensureUserIsProjectMember(user.username, DEMO_PROJECT, 'Member');
         await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
-        workPackageId = await createIsolatedDemoWorkPackage('OAuth2 files-tab auth');
+        workPackageId = (await createIsolatedDemoWorkPackage('OAuth2 files-tab auth')).id;
       } catch (error: unknown) {
         logError('TC-2227', 'Setup failed:', getErrorMessage(error));
         throw error;

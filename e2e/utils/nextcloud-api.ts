@@ -9,7 +9,6 @@ import { testConfig } from './config';
 import type { TestUser } from './test-users';
 
 const OPENPROJECT_NC_GROUP = 'OpenProject';
-const DEFAULT_AMPF_PROJECT_FOLDER = 'Demo project (1)';
 const KC_REALM = process.env.E2E_KC_REALM || 'opnc';
 const KC_NC_CLIENT_ID = process.env.E2E_KC_NC_CLIENT_ID || 'nextcloud';
 let cachedNcClientSecret: string | undefined;
@@ -63,6 +62,79 @@ async function getKeycloakAdminToken(kcHost: string): Promise<string> {
     throw new Error('Keycloak token response missing access_token');
   }
   return data.access_token;
+}
+
+async function findKeycloakRealmUserId(
+  kcHost: string,
+  adminToken: string,
+  username: string,
+): Promise<string | undefined> {
+  const response = await tlsFetch(
+    `https://${kcHost}/admin/realms/${KC_REALM}/users?username=${encodeURIComponent(username)}&exact=true`,
+    { headers: { authorization: `Bearer ${adminToken}` } },
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Keycloak user lookup failed for ${username}: HTTP ${response.status} ${response.statusText} - ${text}`,
+    );
+  }
+  const users = (await response.json()) as Array<{ id?: string }>;
+  return users[0]?.id;
+}
+
+/**
+ * Idempotently create a Keycloak realm user for SSO E2E.
+ * Existing users keep their id; password is reset to the current test password.
+ */
+export async function ensureKeycloakRealmUser(user: TestUser): Promise<void> {
+  const hosts = resolveHosts(resolveEnvName());
+  const kcHost = hosts.keycloak;
+  const adminToken = await getKeycloakAdminToken(kcHost);
+  const auth = { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' };
+  let userId = await findKeycloakRealmUserId(kcHost, adminToken, user.username);
+
+  if (!userId) {
+    const createResponse = await tlsFetch(`https://${kcHost}/admin/realms/${KC_REALM}/users`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        username: user.username,
+        firstName: user.firstName ?? user.username,
+        lastName: user.lastName ?? 'User',
+        email: user.email ?? `${user.username}@example.com`,
+        emailVerified: true,
+        enabled: true,
+        credentials: [{ type: 'password', value: user.password, temporary: false }],
+      }),
+    });
+    if (!createResponse.ok && createResponse.status !== 409) {
+      const text = await createResponse.text();
+      throw new Error(
+        `Keycloak user create failed for ${user.username}: HTTP ${createResponse.status} ${createResponse.statusText} - ${text}`,
+      );
+    }
+    userId = await findKeycloakRealmUserId(kcHost, adminToken, user.username);
+    if (!userId) {
+      throw new Error(`Keycloak user ${user.username} was not found after create`);
+    }
+    logInfo('Ensured Keycloak user %s', user.username);
+  }
+
+  const resetResponse = await tlsFetch(
+    `https://${kcHost}/admin/realms/${KC_REALM}/users/${userId}/reset-password`,
+    {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ type: 'password', value: user.password, temporary: false }),
+    },
+  );
+  if (!resetResponse.ok) {
+    const text = await resetResponse.text();
+    throw new Error(
+      `Keycloak password reset failed for ${user.username}: HTTP ${resetResponse.status} ${resetResponse.statusText} - ${text}`,
+    );
+  }
 }
 
 interface KeycloakProtocolMapper {
@@ -518,6 +590,43 @@ async function fileExists(
   return response.ok;
 }
 
+/** Child folder names under a WebDAV path (Depth: 1). */
+export async function listNextcloudChildFolderNames(
+  folderPath: string,
+  user: TestUser,
+): Promise<string[]> {
+  const { ncHost, userId, authorization } = await withWebDavAuth(user);
+  const response = await tlsFetch(buildWebDavUrl(ncHost, userId, folderPath), {
+    method: 'PROPFIND',
+    headers: {
+      authorization,
+      Depth: '1',
+      'content-type': 'application/xml',
+    },
+    body:
+      '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Nextcloud WebDAV PROPFIND failed for ${folderPath}: HTTP ${response.status} ${response.statusText} - ${text}`,
+    );
+  }
+  const xml = await response.text();
+  const hrefs = [...xml.matchAll(/<(?:[\w]+:)?href>([^<]+)<\/(?:[\w]+:)?href>/gi)].map((match) =>
+    decodeURIComponent(match[1]),
+  );
+  const prefix = `/remote.php/dav/files/${userId}/${folderPath}`.replace(/\/+$/, '');
+  const names: string[] = [];
+  for (const href of hrefs) {
+    const pathOnly = href.replace(/^https?:\/\/[^/]+/, '').replace(/\/+$/, '');
+    if (pathOnly === prefix || !pathOnly.startsWith(`${prefix}/`)) continue;
+    const rest = pathOnly.slice(prefix.length + 1);
+    if (rest && !rest.includes('/')) names.push(rest);
+  }
+  return names;
+}
+
 async function deleteFile(
   ncHost: string,
   userId: string,
@@ -740,7 +849,10 @@ export async function waitForAmpfFolderVisibleToUser(
     pollIntervalMs?: number;
   } = {},
 ): Promise<void> {
-  const projectFolder = options.projectFolder ?? DEFAULT_AMPF_PROJECT_FOLDER;
+  const projectFolder = options.projectFolder;
+  if (!projectFolder) {
+    throw new Error('waitForAmpfFolderVisibleToUser requires projectFolder');
+  }
   const timeoutMs = options.timeoutMs ?? 300_000;
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;
@@ -788,7 +900,10 @@ export async function waitForAmpfFolderHiddenFromUser(
     pollIntervalMs?: number;
   } = {},
 ): Promise<void> {
-  const projectFolder = options.projectFolder ?? DEFAULT_AMPF_PROJECT_FOLDER;
+  const projectFolder = options.projectFolder;
+  if (!projectFolder) {
+    throw new Error('waitForAmpfFolderHiddenFromUser requires projectFolder');
+  }
   const timeoutMs = options.timeoutMs ?? 300_000;
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;

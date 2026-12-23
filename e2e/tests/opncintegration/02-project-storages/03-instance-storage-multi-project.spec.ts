@@ -13,13 +13,10 @@ import { isProjectNextcloudStorageLinked } from '../../../utils/test-helpers';
 import {
   deleteNextcloudProjectStorage,
   findFirstWorkPackageIdInProject,
-  findProjectByIdentifierOrName,
 } from '../../../utils/openproject-api';
+import { scrumProject } from '../../../utils/seeded-data';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logWarn } from '../../../utils/logger';
-
-/** Seeded Scrum demo project — classic key; resolveProjectIdentifier maps OP 18.1+ SCRUM. */
-const ADDITIONAL_PROJECT_IDENTIFIER = 'your-scrum-project';
 
 test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
@@ -35,16 +32,16 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
     if (linkedByThisTest) {
       try {
-        const removed = await deleteNextcloudProjectStorage(ADDITIONAL_PROJECT_IDENTIFIER);
+        const scrum = await scrumProject();
+        const removed = await deleteNextcloudProjectStorage(scrum.identifier);
         logInfo(
           '[Cleanup] Restored %s Nextcloud storage link: removed=%s',
-          ADDITIONAL_PROJECT_IDENTIFIER,
+          scrum.identifier,
           removed,
         );
       } catch (err: unknown) {
         logWarn(
-          '[Cleanup] Failed to remove Nextcloud storage from %s: %s',
-          ADDITIONAL_PROJECT_IDENTIFIER,
+          '[Cleanup] Failed to remove Nextcloud storage from Scrum: %s',
           getErrorMessage(err),
         );
       }
@@ -60,15 +57,12 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
       const filesTab = new OpenProjectWorkPackageFilesTab(page);
       let homePage: OpenProjectHomePage;
 
-      const alreadyLinked = await isProjectNextcloudStorageLinked(ADDITIONAL_PROJECT_IDENTIFIER);
-      const scrumProject = await findProjectByIdentifierOrName(ADDITIONAL_PROJECT_IDENTIFIER);
-      if (!scrumProject) {
-        throw new Error(`Seeded Scrum project not found (${ADDITIONAL_PROJECT_IDENTIFIER})`);
-      }
-      const projectDisplayName = scrumProject.name;
-      const scrumWorkPackageId = await findFirstWorkPackageIdInProject(ADDITIONAL_PROJECT_IDENTIFIER);
+      const scrum = await scrumProject();
+      const alreadyLinked = await isProjectNextcloudStorageLinked(scrum.identifier);
+      const projectDisplayName = scrum.name;
+      const scrumWorkPackageId = await findFirstWorkPackageIdInProject(scrum.identifier);
       if (!scrumWorkPackageId) {
-        throw new Error(`No work packages in Scrum project (${scrumProject.identifier})`);
+        throw new Error(`No work packages in Scrum project (${scrum.identifier})`);
       }
 
       await test.step('Log in as Admin and navigate to Administration -> File storages', async () => {
@@ -91,7 +85,7 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
         if (alreadyLinked) {
           logInfo(
             'Project %s already has Nextcloud storage; asserting Projects table listing',
-            ADDITIONAL_PROJECT_IDENTIFIER,
+            scrum.identifier,
           );
           await adminStorages.expectProjectListed(projectDisplayName);
           return;
@@ -104,7 +98,7 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
       await test.step(
         'Navigate to the project storage settings of the added project and verify storage is active',
         async () => {
-          await projectStorages.navigateToProjectStorages(ADDITIONAL_PROJECT_IDENTIFIER);
+          await projectStorages.navigateToProjectStorages(scrum.identifier);
           await expect(projectStorages.getLocator('nextcloudStorageRow').first()).toBeVisible({
             timeout: 30000,
           });
@@ -118,7 +112,7 @@ test.describe('Instance Storage Multi-Project Enable', dualSetupTags, () => {
         'Open a work package in the project and verify Files tab displays the Nextcloud storage',
         async () => {
           await filesTab.navigateToProjectWorkPackageFiles(
-            ADDITIONAL_PROJECT_IDENTIFIER,
+            scrum.identifier,
             scrumWorkPackageId,
           );
           await filesTab.openWorkPackageFilesTabIfNeeded();

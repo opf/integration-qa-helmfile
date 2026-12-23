@@ -14,7 +14,7 @@ import {
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
-  ampProjectFolder,
+  ampfProjectFolder,
   ensureAmpfStorageSynced,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
@@ -54,7 +54,7 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
         await ensureUserIsProjectMember(bob.username, DEMO_PROJECT, 'Member');
         await ensureAmpfStorageSynced(page);
         await waitForAmpfFolderVisibleToUser(bob, {
-          projectFolder: ampProjectFolder,
+          projectFolder: await ampfProjectFolder(),
         });
       } catch (error: unknown) {
         logError('TC-2270', 'Setup failed:', getErrorMessage(error));
@@ -80,7 +80,7 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
           logInfo('TC-2270', 'Step 2: Running AMPF sync then waiting for folder hidden');
           await ensureAmpfStorageSynced(page);
           await waitForAmpfFolderHiddenFromUser(bob, {
-            projectFolder: ampProjectFolder,
+            projectFolder: await ampfProjectFolder(),
           });
         },
       );
@@ -105,7 +105,7 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
 
           await filesPage.openFolder('OpenProject');
           await filesPage.waitForReady();
-          await expect(filesPage.getFileRow(ampProjectFolder)).toBeHidden({ timeout: 15000 });
+          await expect(filesPage.getFileRow(await ampfProjectFolder())).toBeHidden({ timeout: 15000 });
         },
       );
     },

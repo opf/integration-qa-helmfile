@@ -5,7 +5,7 @@ import {
   OpenProjectFilePickerModal,
 } from '../../../pageobjects/openproject';
 import {
-  ampProjectFolder,
+  ampfProjectFolder,
   createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
   ensureFilesTabNextcloudConnected,
@@ -35,7 +35,7 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
 
   test.beforeAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    workPackageId = await createIsolatedDemoWorkPackage('Multi-file drag-drop');
+    workPackageId = (await createIsolatedDemoWorkPackage('Multi-file drag-drop')).id;
   });
 
   async function cleanupMultiUploadArtifacts(): Promise<void> {
@@ -49,7 +49,7 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
         logWarn(`[Cleanup] Failed to delete file links for ${name}:`, err);
       }
       try {
-        await deleteUploadedTestFile(name, ampProjectFolder, user);
+        await deleteUploadedTestFile(name, await ampfProjectFolder(), user);
         logInfo(`[Cleanup] Deleted ${name} from Nextcloud`);
       } catch (err: unknown) {
         logWarn(`[Cleanup] Failed to delete ${name} from Nextcloud:`, err);
@@ -95,7 +95,7 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
             await filesTab.uploadOrDropOneFile(name);
             await filePicker.waitForFilesPickerConfirmReady();
             if (isOauth2Setup() && i === 0) {
-              await filePicker.ensureAtAmpfProjectFolder(ampProjectFolder);
+              await filePicker.ensureAtAmpfProjectFolder(await ampfProjectFolder());
             }
             await filePicker.confirmFilesPickerOptionalReplace();
             const success = filePicker.getLocator('filesUploadSuccessMessageAny').first();
@@ -133,7 +133,7 @@ test.describe('Multi-File Drag and Drop Upload', dualSetupTags, () => {
             await item.waitFor({ state: 'visible', timeout: 20000 });
             await expect(item).toContainText(name);
             const body = await downloadNextcloudFileText(
-              `OpenProject/${ampProjectFolder}/${name}`,
+              `OpenProject/${await ampfProjectFolder()}/${name}`,
               user,
             );
             expect(body.length).toBeGreaterThan(0);

@@ -20,6 +20,7 @@ import {
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
   loginNextcloudAsIntegrationUser,
+  demoProject,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
 
@@ -101,7 +102,7 @@ test.describe('Work Package Integration - Create WP from Nextcloud', dualSetupTa
         async () => {
           logInfo('TC-2246', 'Step 3: Filling and submitting Create Work Package form');
           createdWorkPackageId = await filesPage.createWorkPackageFromModal({
-            project: 'Demo project',
+            project: (await demoProject()).name,
             subject: createdWpSubject,
             type: 'Task',
             description: 'Automated test work package created from Nextcloud sidebar',

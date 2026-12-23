@@ -11,7 +11,7 @@ import {
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
-  ampProjectFolder,
+  ampfProjectFolder,
   ensureAmpfStorageSynced,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
@@ -73,7 +73,7 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
           logInfo('TC-2262', 'Step 3: Running AMPF sync job then waiting for folder visibility');
           await ensureAmpfStorageSynced(page);
           await waitForAmpfFolderVisibleToUser(bob, {
-            projectFolder: ampProjectFolder,
+            projectFolder: await ampfProjectFolder(),
           });
         },
       );
@@ -89,9 +89,10 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       await test.step(
         'Verify the Demo Project AMPF folder is now visible and accessible to Bob',
         async () => {
-          logInfo('TC-2262', 'Step 5: Opening AMPF folder %s', ampProjectFolder);
+          const folder = await ampfProjectFolder();
+          logInfo('TC-2262', 'Step 5: Opening AMPF folder %s', folder);
           await filesPage.openFolder('OpenProject');
-          await filesPage.openFolder(ampProjectFolder);
+          await filesPage.openFolder(folder);
           await filesPage.waitForReady();
         },
       );

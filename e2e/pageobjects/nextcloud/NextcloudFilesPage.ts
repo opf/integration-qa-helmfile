@@ -225,13 +225,21 @@ export class NextcloudFilesPage extends NextcloudBasePage {
       .waitFor({ state: 'visible', timeout: 20000 });
   }
 
-  async linkWorkPackageFromSidebar(wpSubjectOrId: string | number): Promise<void> {
-    const query = String(wpSubjectOrId);
+  async linkWorkPackageFromSidebar(
+    wpSubjectOrId: string | number,
+    subject?: string,
+  ): Promise<void> {
+    const isId = typeof wpSubjectOrId === 'number' || /^\d+$/.test(String(wpSubjectOrId));
+    const query = isId ? `#${wpSubjectOrId}` : String(wpSubjectOrId);
+    const matchText = isId ? subject : String(wpSubjectOrId);
+    if (!matchText) {
+      throw new Error('Numeric work package search requires the unique subject to select the row');
+    }
     const searchInput = this.getLocator('filesSidebarSearchInput').first();
     await searchInput.waitFor({ state: 'visible', timeout: 15000 });
     await searchInput.fill(query);
     const option = this.getLocator('filesSidebarSearchResults')
-      .filter({ hasText: query })
+      .filter({ hasText: matchText })
       .first();
     await option.waitFor({ state: 'visible', timeout: 15000 });
     await option.click();
@@ -247,10 +255,15 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     return descriptor.value;
   }
 
-  /** Linked WP card in the NC OpenProject sidebar, matched by id (#N) or subject text. */
+  /** Linked WP card in the NC OpenProject sidebar, matched by database id or subject text. */
   getLinkedWorkPackageItem(match: string | number): Locator {
-    const text = typeof match === 'number' ? `#${match}` : String(match);
-    return this.getLocator('filesSidebarLinkedItem').filter({ hasText: text }).first();
+    if (typeof match === 'number') {
+      // Card wrapper holds the unlink button; `#workpackage-${id}` is the inner item.
+      return this.getLocator('filesSidebarLinkedItem')
+        .filter({ has: this.page.locator(`#workpackage-${match}`) })
+        .first();
+    }
+    return this.getLocator('filesSidebarLinkedItem').filter({ hasText: String(match) }).first();
   }
 
   async clickUnlinkWorkPackage(match: string | number): Promise<void> {
@@ -501,17 +514,25 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     }
   }
 
-  async linkWorkPackagesInBulkModal(wpSubjectOrId: string | number): Promise<void> {
-    const query = String(wpSubjectOrId);
+  async linkWorkPackagesInBulkModal(
+    wpSubjectOrId: string | number,
+    subject?: string,
+  ): Promise<void> {
+    const isId = typeof wpSubjectOrId === 'number' || /^\d+$/.test(String(wpSubjectOrId));
+    const query = isId ? `#${wpSubjectOrId}` : String(wpSubjectOrId);
+    const matchText = isId ? subject : String(wpSubjectOrId);
+    if (!matchText) {
+      throw new Error('Numeric work package search requires the unique subject to select the row');
+    }
     const modal = this.getLocator('bulkLinkModal').first();
     await modal.waitFor({ state: 'visible', timeout: 15000 });
     const searchInput = this.getLocator('bulkLinkSearchInput').first();
     await searchInput.waitFor({ state: 'visible', timeout: 15000 });
     await searchInput.click();
     await searchInput.fill(query);
-    // Prefer "#N" match so a bare id like "2" does not hit unrelated rows.
-    const idPattern = /^\d+$/.test(query) ? new RegExp(`#${query}\\b`) : new RegExp(escapeForRegex(query), 'i');
-    const option = this.getLocator('bulkLinkSearchResults').filter({ hasText: idPattern }).first();
+    const option = this.getLocator('bulkLinkSearchResults')
+      .filter({ hasText: matchText })
+      .first();
     await option.waitFor({ state: 'visible', timeout: 15000 });
     await option.click();
   }

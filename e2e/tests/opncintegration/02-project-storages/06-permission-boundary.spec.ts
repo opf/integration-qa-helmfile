@@ -12,7 +12,7 @@ import { ensureProjectHasNextcloudStorage } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
-  DEMO_WORK_PACKAGE_ID,
+  demoProbeWorkPackageId,
   ensureAmpfStorageSynced,
   ensureE2ENoFilesProjectRole,
   ensureFilesTabNextcloudConnected,
@@ -48,9 +48,10 @@ test.describe('Permission Boundary Enforcement in Files Tab', dualSetupTags, () 
         await ensureProjectHasNextcloudStorage(DEMO_PROJECT, undefined);
         await ensureUserIsProjectMember(user.username, DEMO_PROJECT, 'Member');
         await loginOpenProjectAsSecondaryUser(page);
-        await filesTab.navigateToDemoProjectWorkPackage(DEMO_WORK_PACKAGE_ID);
+        const probeWpId = await demoProbeWorkPackageId();
+        await filesTab.navigateToDemoProjectWorkPackage(probeWpId);
         await filesTab.openWorkPackageFilesTabIfNeeded();
-        await ensureFilesTabNextcloudConnected(page, filesTab, DEMO_WORK_PACKAGE_ID, user);
+        await ensureFilesTabNextcloudConnected(page, filesTab, probeWpId, user);
         // AMPF re-grants NC ACL for Member+read_files; strip OP file perms then sync.
         // kubectl rails when available; else Admin UI role + membership API + Sync now (CI/Docker).
         if (!(await revokeAmpfAccessByStrippingFilePermissions(user.username, DEMO_PROJECT))) {
@@ -74,8 +75,9 @@ test.describe('Permission Boundary Enforcement in Files Tab', dualSetupTags, () 
       );
 
       await test.step('Navigate to target work package Files tab', async () => {
-        logInfo('TC-2266', 'Step 2: Opening Demo WP #%s Files tab', DEMO_WORK_PACKAGE_ID);
-        await filesTab.navigateToDemoProjectWorkPackageFiles(DEMO_WORK_PACKAGE_ID);
+        const probeWpId = await demoProbeWorkPackageId();
+        logInfo('TC-2266', 'Step 2: Opening Demo WP #%s Files tab', probeWpId);
+        await filesTab.navigateToDemoProjectWorkPackageFiles(probeWpId);
         await filesTab.openWorkPackageFilesTabIfNeeded();
       });
 

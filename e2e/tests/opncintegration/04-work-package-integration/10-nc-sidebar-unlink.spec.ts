@@ -30,6 +30,7 @@ const TEST_FILE_CONTENT = `Sidebar unlink test file created at ${new Date().toIS
 test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
   let workPackageId: number | undefined;
+  let workPackageSubject = '';
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -65,7 +66,9 @@ test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTa
       logInfo('TC-2251', 'Setup: ensuring user session, uploading test file and linking WP');
       try {
         await prepareIntegrationUserForDemoStorage(page);
-        workPackageId = await createIsolatedDemoWorkPackage('NC sidebar unlink');
+        const created = await createIsolatedDemoWorkPackage('NC sidebar unlink');
+        workPackageId = created.id;
+        workPackageSubject = created.subject;
         await uploadNextcloudFile(TEST_FILE_NAME, TEST_FILE_CONTENT, user);
       } catch (error: unknown) {
         logError('TC-2251', 'Setup failed:', getErrorMessage(error));
@@ -86,7 +89,7 @@ test.describe('Work Package Integration - Nextcloud Sidebar Unlink', dualSetupTa
           // Pre-link if not yet linked
           const isLinked = await filesPage.hasLinkedWorkPackage(wpId);
           if (!isLinked) {
-            await filesPage.linkWorkPackageFromSidebar(wpId);
+            await filesPage.linkWorkPackageFromSidebar(wpId, workPackageSubject);
           }
           await expect(filesPage.getLocator('filesSidebarLinkedWorkPackages').first()).toBeVisible();
         },
