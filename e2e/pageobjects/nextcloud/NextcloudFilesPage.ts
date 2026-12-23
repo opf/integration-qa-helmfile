@@ -47,6 +47,7 @@ export class NextcloudFilesPage extends NextcloudBasePage {
       .first()
       .waitFor({ state: 'visible', timeout: 20000 })
       .catch(() => undefined);
+    await this.dismissFirstRunWizardIfPresent(8000);
   }
 
   private folderOpenButton(folderName: string): Locator {
@@ -193,7 +194,7 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     await row.waitFor({ state: 'visible', timeout: 15000 });
 
     // Fresh OIDC users can still show #firstrunwizard over the files list.
-    await this.dismissFirstRunWizardIfPresent(3000);
+    await this.dismissFirstRunWizardIfPresent(8000);
 
     // NC 34/35: row Actions menu → OpenProject (or Details) opens the right sidebar.
     const actionsBtn = row.getByRole('button', { name: 'Actions', exact: true }).first();

@@ -20,7 +20,7 @@ export class NextcloudOpenIDConnectPage extends NextcloudBasePage {
   }
 
   async dismissWelcomeModalIfPresent(): Promise<void> {
-    await this.dismissFirstRunWizardIfPresent(2000);
+    await this.dismissFirstRunWizardIfPresent(8000);
   }
 
   private resolveExpectedHostname(envUrl: string | undefined, envHost: string | undefined, fallbackHost: string): string {

@@ -16,6 +16,7 @@ export class NextcloudPersonalSettingsPage extends NextcloudBasePage {
 
   async waitForReady(): Promise<void> {
     await this.page.waitForURL(/.*\/settings\/user\/openproject.*/, { timeout: 15000 });
+    await this.dismissFirstRunWizardIfPresent(8000);
     await this.getLocator('ncPersonalSettingsOpenProjectSection')
       .first()
       .waitFor({ state: 'visible', timeout: 15000 });

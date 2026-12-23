@@ -18,11 +18,6 @@ function seedBrowserUser(): TestUser {
   return testConfig.setupMethod === 'oauth2' ? OLIVER_OAUTH_USER : ALICE_USER;
 }
 
-function seedBrowserCredentials(): { username: string; password: string } {
-  const user = seedBrowserUser();
-  return { username: user.username, password: user.password };
-}
-
 /** Classic seed keys; live identifier/name come from the OP API. */
 const DEMO_SEED_KEY = 'demo-project';
 const SCRUM_SEED_KEY = 'your-scrum-project';
@@ -113,7 +108,7 @@ async function ampfFolderFromStorageApi(demo: OpenProjectApiProject): Promise<st
   if (!href) return undefined;
 
   try {
-    const file = await getStorageFileByHref(href, seedBrowserCredentials());
+    const file = await getStorageFileByHref(href);
     return file.name || undefined;
   } catch (error: unknown) {
     logWarn('AMPF storage file lookup failed: %s', getErrorMessage(error));

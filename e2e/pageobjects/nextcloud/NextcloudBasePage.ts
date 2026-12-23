@@ -6,7 +6,8 @@ import { getErrorMessage } from '../../utils/error-utils';
 import { logDebug, logWarn } from '../../utils/logger';
 
 /** Cap individual dismiss actions so optional overlays cannot burn the full test timeout. */
-const DISMISS_ACTION_TIMEOUT_MS = 3000;
+const DISMISS_ACTION_TIMEOUT_MS = 5000;
+const WIZARD_APPEARANCE_CAP_MS = 8000;
 
 export abstract class NextcloudBasePage extends BasePage {
   constructor(page: Page) {
@@ -22,7 +23,10 @@ export abstract class NextcloudBasePage extends BasePage {
   }
 
   private async waitForFirstRunWizard(appearanceTimeout: number): Promise<boolean> {
-    const cappedAppearance = Math.min(appearanceTimeout, 3000);
+    const cappedAppearance = Math.min(Math.max(appearanceTimeout, 0), WIZARD_APPEARANCE_CAP_MS);
+    if (cappedAppearance === 0) {
+      return this.isFirstRunWizardVisible();
+    }
     return this.getLocator('firstRunWizard')
       .first()
       .waitFor({ state: 'visible', timeout: cappedAppearance })
@@ -43,6 +47,26 @@ export abstract class NextcloudBasePage extends BasePage {
     );
   }
 
+  /** Persist dismiss so later navigations do not reopen the wizard. */
+  private async persistFirstRunWizardDismissed(): Promise<void> {
+    await this.page.evaluate(async () => {
+      const token =
+        (document.querySelector('head') as HTMLElement | null)?.dataset?.requesttoken ||
+        (window as unknown as { OC?: { requestToken?: string } }).OC?.requestToken ||
+        '';
+      for (const path of ['/apps/firstrunwizard/wizard', '/index.php/apps/firstrunwizard/wizard']) {
+        const response = await fetch(path, {
+          method: 'DELETE',
+          headers: { requesttoken: token },
+          credentials: 'same-origin',
+        });
+        if (response.ok || response.status === 404) {
+          return;
+        }
+      }
+    });
+  }
+
   /**
    * Optionally dismiss Nextcloud's first-run wizard when `#firstrunwizard` is visible.
    * Soft: never throws — false positives / dismiss failures must not fail the test.
@@ -61,12 +85,8 @@ export abstract class NextcloudBasePage extends BasePage {
       const skipButton = this.getLocator('firstRunWizardSkipButton').first();
       const closeButton = this.getLocator('firstRunWizardCloseButton').first();
 
-      const skipVisible = await skipButton
-        .waitFor({ state: 'visible', timeout: DISMISS_ACTION_TIMEOUT_MS })
-        .then(() => true)
-        .catch(() => false);
-
-      if (skipVisible) {
+      // NC 35 intro has Skip. NC 32 intro has neither Skip nor Close until the video ends.
+      if (await skipButton.isVisible().catch(() => false)) {
         await skipButton.click({ timeout: DISMISS_ACTION_TIMEOUT_MS }).catch((error: unknown) => {
           logDebug(
             '[Nextcloud] First-run wizard skip button was not clicked:',
@@ -75,12 +95,7 @@ export abstract class NextcloudBasePage extends BasePage {
         });
       }
 
-      const closeVisible = await closeButton
-        .waitFor({ state: 'visible', timeout: DISMISS_ACTION_TIMEOUT_MS })
-        .then(() => true)
-        .catch(() => false);
-
-      if (closeVisible) {
+      if (await closeButton.isVisible().catch(() => false)) {
         const dismissRequest = this.page
           .waitForResponse(
             (response) => {
@@ -107,9 +122,25 @@ export abstract class NextcloudBasePage extends BasePage {
         await dismissRequest;
       }
 
-      await wizard.waitFor({ state: 'hidden', timeout: DISMISS_ACTION_TIMEOUT_MS }).catch(() => {
-        return closeButton.waitFor({ state: 'hidden', timeout: DISMISS_ACTION_TIMEOUT_MS });
-      });
+      if (await this.isFirstRunWizardVisible()) {
+        // DELETE persists "don't show again"; the open Vue modal still needs a reload.
+        await this.persistFirstRunWizardDismissed().catch((error: unknown) => {
+          logDebug(
+            '[Nextcloud] First-run wizard DELETE fallback failed:',
+            getErrorMessage(error),
+          );
+        });
+        await this.page.reload({ waitUntil: 'domcontentloaded' });
+      } else {
+        await this.persistFirstRunWizardDismissed().catch(() => undefined);
+      }
+
+      await wizard.waitFor({ state: 'hidden', timeout: DISMISS_ACTION_TIMEOUT_MS }).catch(() => undefined);
+
+      if (await this.isFirstRunWizardVisible()) {
+        logWarn('[Nextcloud] First-run wizard still visible after dismiss');
+        return false;
+      }
       return true;
     } catch (error: unknown) {
       logWarn('[Nextcloud] Failed to dismiss first-run wizard:', getErrorMessage(error));
