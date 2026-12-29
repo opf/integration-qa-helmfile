@@ -1,28 +1,36 @@
 import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
-import { waitForAmpfFolderVisibleToUser } from '../../../utils/nextcloud-api';
-import { ensureUserIsProjectMember, findOpenProjectUser } from '../../../utils/openproject-api';
+import { OpenProjectWorkPackageFilesTab } from '../../../pageobjects/openproject';
+import {
+  waitForAmpfFolderHiddenFromUser,
+  waitForAmpfFolderVisibleToUser,
+} from '../../../utils/nextcloud-api';
+import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
   ensureUserIsNotProjectMember,
   isProjectNextcloudStorageLinked,
 } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
-import { logInfo, logError, logWarn } from '../../../utils/logger';
+import { logInfo, logError } from '../../../utils/logger';
 import {
   ampfProjectFolder,
-  ensureAmpfStorageSynced,
+  demoProbeWorkPackageId,
+  ensureFilesTabNextcloudConnected,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsSecondaryUser,
   loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
 
 const DEMO_PROJECT = 'demo-project';
+const AMPF_WAIT_MS = 120_000;
 
 test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, () => {
-  test.describe.configure({ timeout: 360_000, lock: 'ampf-membership' });
+  // A CI retry would rerun with the user already connected and skip the first-connection check.
+  test.describe.configure({ timeout: 360_000, lock: 'ampf-membership', retries: 0 });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -35,6 +43,7 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
     async ({ page }) => {
       const bob = secondaryIntegrationUser();
       const filesPage = new NextcloudFilesPage(page);
+      const filesTab = new OpenProjectWorkPackageFilesTab(page);
 
       logInfo('TC-2262', 'Setup: provision %s and ensure not a Demo member', bob.username);
       try {
@@ -56,8 +65,11 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       await test.step(
         'Identify a secondary test user Bob who is not yet a member of Demo Project',
         async () => {
-          logInfo('TC-2262', 'Step 1: Secondary user is %s', bob.username);
-          expect(bob.username.length).toBeGreaterThan(0);
+          logInfo('TC-2262', 'Step 1: %s is not a Demo member; waiting until the folder is hidden', bob.username);
+          await waitForAmpfFolderHiddenFromUser(bob, {
+            projectFolder: await ampfProjectFolder(),
+            timeoutMs: AMPF_WAIT_MS,
+          });
         },
       );
 
@@ -70,26 +82,13 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       await test.step(
         'Await background automatically managed storage sync job execution',
         async () => {
-          logInfo('TC-2262', 'Step 3: Running AMPF sync job then waiting for folder visibility');
-          await ensureAmpfStorageSynced(page);
-          try {
-            await waitForAmpfFolderVisibleToUser(bob, {
-              projectFolder: await ampfProjectFolder(),
-            });
-          } catch (error: unknown) {
-            // shortcut: temporary OP membership dump with the AMPF waiter; remove after the cause is known.
-            const opUser = await findOpenProjectUser(bob.username).catch(() => undefined)
-              ?? (bob.email ? await findOpenProjectUser(bob.email).catch(() => undefined) : undefined);
-            logWarn(
-              'TC-2262 AMPF visibility failed for %s; OP user id=%s login=%s email=%s; %s',
-              bob.username,
-              opUser?.id ?? 'missing',
-              opUser?.login ?? 'missing',
-              opUser?.email ?? 'missing',
-              getErrorMessage(error),
-            );
-            throw error;
-          }
+          logInfo('TC-2262', 'Step 3: %s opens the Files tab, then waiting for the folder', bob.username);
+          await loginOpenProjectAsSecondaryUser(page);
+          await ensureFilesTabNextcloudConnected(page, filesTab, await demoProbeWorkPackageId(), bob);
+          await waitForAmpfFolderVisibleToUser(bob, {
+            projectFolder: await ampfProjectFolder(),
+            timeoutMs: AMPF_WAIT_MS,
+          });
         },
       );
 

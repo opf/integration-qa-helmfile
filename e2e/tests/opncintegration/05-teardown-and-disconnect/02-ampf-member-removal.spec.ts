@@ -1,6 +1,7 @@
 import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
+import { OpenProjectWorkPackageFilesTab } from '../../../pageobjects/openproject';
 import {
   waitForAmpfFolderHiddenFromUser,
   waitForAmpfFolderVisibleToUser,
@@ -15,9 +16,11 @@ import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
   ampfProjectFolder,
-  ensureAmpfStorageSynced,
+  demoProbeWorkPackageId,
+  ensureFilesTabNextcloudConnected,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsSecondaryUser,
   loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
@@ -38,6 +41,7 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
     async ({ page }) => {
       const bob = secondaryIntegrationUser();
       const filesPage = new NextcloudFilesPage(page);
+      const filesTab = new OpenProjectWorkPackageFilesTab(page);
 
       logInfo(
         'TC-2270',
@@ -52,10 +56,13 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
           await page.context().clearCookies();
         }
         await ensureUserIsProjectMember(bob.username, DEMO_PROJECT, 'Member');
-        await ensureAmpfStorageSynced(page);
+        await loginOpenProjectAsSecondaryUser(page);
+        await ensureFilesTabNextcloudConnected(page, filesTab, await demoProbeWorkPackageId(), bob);
         await waitForAmpfFolderVisibleToUser(bob, {
           projectFolder: await ampfProjectFolder(),
+          timeoutMs: 120_000,
         });
+        await page.context().clearCookies();
       } catch (error: unknown) {
         logError('TC-2270', 'Setup failed:', getErrorMessage(error));
         throw error;
@@ -77,10 +84,10 @@ test.describe('AMPF Folder Permission Sync on Member Removal', dualSetupTags, ()
       await test.step(
         'Await background automatically managed storage sync job execution',
         async () => {
-          logInfo('TC-2270', 'Step 2: Running AMPF sync then waiting for folder hidden');
-          await ensureAmpfStorageSynced(page);
+          logInfo('TC-2270', 'Step 2: Waiting for the AMPF folder to hide after member removal');
           await waitForAmpfFolderHiddenFromUser(bob, {
             projectFolder: await ampfProjectFolder(),
+            timeoutMs: 120_000,
           });
         },
       );

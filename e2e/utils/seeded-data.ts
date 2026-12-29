@@ -133,13 +133,19 @@ export async function ampfProjectFolder(): Promise<string> {
   const demo = await demoProject();
   const fromApi = await ampfFolderFromStorageApi(demo);
   const folder = fromApi ?? (await ampfFolderFromWebDav(demo));
-  if (!folder) {
-    throw new Error(
-      `AMPF folder for Demo project '${demo.name}' not found via storage API or WebDAV`,
-    );
+  if (folder) {
+    cachedAmpfFolder = folder;
+    logInfo('AMPF project folder: %s', folder);
+    return folder;
   }
 
-  cachedAmpfFolder = folder;
-  logInfo('AMPF project folder: %s', folder);
-  return folder;
+  // Seed user may not have connected yet. OP names the folder "<project name> (<project id>)".
+  // Do not cache: a later lookup can still resolve the live name. A missing folder still fails visibility.
+  const fallback = `${demo.name} (${demo.id})`;
+  logWarn(
+    'AMPF folder for Demo project %s not listed yet; using %s',
+    demo.name,
+    fallback,
+  );
+  return fallback;
 }

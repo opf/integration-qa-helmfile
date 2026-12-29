@@ -602,7 +602,8 @@ export async function loginNextcloudAsAdmin(
 /**
  * Ensure the secondary dual-setup user exists in OpenProject and Nextcloud
  * before membership API calls. SSO Brian is JIT-created via Keycloak on both
- * apps (AMPF ACL sync needs the NC identity). Leaves no browser session.
+ * apps. AMPF still needs the storage RemoteIdentity, which is created when that
+ * user opens the Files tab. Leaves no browser session.
  */
 export async function ensureSecondaryIntegrationUserProvisioned(
   page: Page,

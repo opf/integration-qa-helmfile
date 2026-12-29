@@ -41,7 +41,8 @@ export class NextcloudFilesPage extends NextcloudBasePage {
   }
 
   async waitForReady(): Promise<void> {
-    await this.page.waitForURL(/\/apps\/files/, { timeout: 20000 });
+    // Files keeps connections open; waitUntil load can hang after the list is already shown.
+    await this.page.waitForURL(/\/apps\/files/, { timeout: 20000, waitUntil: 'domcontentloaded' });
     await this.getLocator('userMenu').first().waitFor({ state: 'visible', timeout: 20000 });
     await this.getLocator('filesListTable')
       .first()

@@ -870,7 +870,6 @@ export async function waitForAmpfFolderVisibleToUser(
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;
   const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
-  // shortcut: temporary AMPF visibility dump for OP 17.9 / NC 32 TC-2262; remove after the cause is known.
   let lastProbe = 'no probe yet';
   let lastProbeKey = '';
 
@@ -991,15 +990,20 @@ export async function waitForAmpfFolderHiddenFromUser(
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;
   const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
+  let lastProbe = 'no probe yet';
 
   while (Date.now() < deadline) {
     try {
       const { ncHost, userId, authorization } = await withWebDavAuth(user);
-      if (!(await fileExists(ncHost, userId, projectPath, authorization))) {
-        logInfo('AMPF folder hidden from %s at %s', user.username, projectPath);
+      const status = await webDavHeadStatus(ncHost, userId, projectPath, authorization);
+      lastProbe = `userId=${userId} ${projectPath}=${status}`;
+      // Only a missing folder counts as hidden. 401/5xx mean the probe failed.
+      if (status === 404 || status === 403) {
+        logInfo('AMPF folder hidden from %s at %s (%s)', user.username, projectPath, lastProbe);
         return;
       }
     } catch (error: unknown) {
+      lastProbe = `probe error: ${getErrorMessage(error)}`;
       logWarn(
         'AMPF hiddenness probe for %s failed: %s',
         user.username,
@@ -1010,7 +1014,7 @@ export async function waitForAmpfFolderHiddenFromUser(
   }
 
   throw new Error(
-    `Timed out waiting for AMPF folder '${projectPath}' to become hidden from '${user.username}'`,
+    `Timed out waiting for AMPF folder '${projectPath}' to become hidden from '${user.username}' (${lastProbe})`,
   );
 }
 

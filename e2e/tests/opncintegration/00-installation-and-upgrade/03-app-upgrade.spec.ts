@@ -5,10 +5,12 @@ import { squashTestCase } from '../../../utils/squash-metadata';
 import { NC_ADMIN_USER } from '../../../utils/test-users';
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError, logWarn } from '../../../utils/logger';
+import { testConfig } from '../../../utils/config';
 import {
   compareVersionCores,
   fetchLatestMarketplaceIntegrationAppVersion,
   isUnstableIntegrationAppVersion,
+  shouldSkipMarketplaceUpgradeOnNextcloud,
 } from '../../../utils/integration-app-version';
 import {
   ensureFilesTabNextcloudConnected,
@@ -98,6 +100,15 @@ test.describe('Installation & Upgrade - App Upgrade', dualSetupTags, () => {
             const reason = `Deployed version (${deployedVersion}) is >= marketplace version (${marketplaceVersion}); upgrade test requires older deployed version`;
             logWarn('TC-2146', reason);
             test.skip(true, reason);
+          }
+
+          const ncSkip = await shouldSkipMarketplaceUpgradeOnNextcloud(
+            testConfig.nextcloud.version,
+            marketplaceVersion!,
+          );
+          if (ncSkip.skip) {
+            logWarn('TC-2146', ncSkip.reason);
+            test.skip(true, ncSkip.reason);
           }
 
           logInfo(
