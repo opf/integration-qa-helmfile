@@ -2,14 +2,14 @@ import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf } fr
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
 import { waitForAmpfFolderVisibleToUser } from '../../../utils/nextcloud-api';
-import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
+import { ensureUserIsProjectMember, findOpenProjectUser } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
   ensureUserIsNotProjectMember,
   isProjectNextcloudStorageLinked,
 } from '../../../utils/test-helpers';
 import { getErrorMessage } from '../../../utils/error-utils';
-import { logInfo, logError } from '../../../utils/logger';
+import { logInfo, logError, logWarn } from '../../../utils/logger';
 import {
   ampfProjectFolder,
   ensureAmpfStorageSynced,
@@ -72,9 +72,24 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
         async () => {
           logInfo('TC-2262', 'Step 3: Running AMPF sync job then waiting for folder visibility');
           await ensureAmpfStorageSynced(page);
-          await waitForAmpfFolderVisibleToUser(bob, {
-            projectFolder: await ampfProjectFolder(),
-          });
+          try {
+            await waitForAmpfFolderVisibleToUser(bob, {
+              projectFolder: await ampfProjectFolder(),
+            });
+          } catch (error: unknown) {
+            // shortcut: temporary OP membership dump with the AMPF waiter; remove after the cause is known.
+            const opUser = await findOpenProjectUser(bob.username).catch(() => undefined)
+              ?? (bob.email ? await findOpenProjectUser(bob.email).catch(() => undefined) : undefined);
+            logWarn(
+              'TC-2262 AMPF visibility failed for %s; OP user id=%s login=%s email=%s; %s',
+              bob.username,
+              opUser?.id ?? 'missing',
+              opUser?.login ?? 'missing',
+              opUser?.email ?? 'missing',
+              getErrorMessage(error),
+            );
+            throw error;
+          }
         },
       );
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ADMIN_USER, NC_ADMIN_USER } from './test-users';
+import { ADMIN_USER, ALICE_USER, NC_ADMIN_USER, OLIVER_OAUTH_USER } from './test-users';
 import { getErrorMessage } from './error-utils';
 import { resolveEnvName, resolveHosts } from './env-hosts';
 import { resolveHostname } from './url-helpers';
@@ -590,6 +590,19 @@ async function fileExists(
   return response.ok;
 }
 
+async function webDavHeadStatus(
+  ncHost: string,
+  userId: string,
+  filePath: string,
+  authorization: string,
+): Promise<number> {
+  const response = await tlsFetch(buildWebDavUrl(ncHost, userId, filePath), {
+    method: 'HEAD',
+    headers: { authorization },
+  });
+  return response.status;
+}
+
 /** Child folder names under a WebDAV path (Depth: 1). */
 export async function listNextcloudChildFolderNames(
   folderPath: string,
@@ -857,16 +870,31 @@ export async function waitForAmpfFolderVisibleToUser(
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;
   const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
+  // shortcut: temporary AMPF visibility dump for OP 17.9 / NC 32 TC-2262; remove after the cause is known.
+  let lastProbe = 'no probe yet';
+  let lastProbeKey = '';
 
   while (Date.now() < deadline) {
     try {
       const { ncHost, userId, authorization } = await withWebDavAuth(user);
-      if (await fileExists(ncHost, userId, projectPath, authorization)) {
-        logInfo('AMPF folder visible to %s at %s', user.username, projectPath);
+      const folderStatus = await webDavHeadStatus(ncHost, userId, projectPath, authorization);
+      const groupStatus = await webDavHeadStatus(
+        ncHost,
+        userId,
+        OPENPROJECT_NC_GROUP,
+        authorization,
+      );
+      lastProbe = `userId=${userId} OpenProject=${groupStatus} ${projectPath}=${folderStatus}`;
+      if (folderStatus >= 200 && folderStatus < 300) {
+        logInfo('AMPF folder visible to %s at %s (%s)', user.username, projectPath, lastProbe);
         return;
       }
+      if (lastProbe !== lastProbeKey) {
+        logWarn('AMPF visibility probe %s: %s', user.username, lastProbe);
+        lastProbeKey = lastProbe;
+      }
       // Team Folder mount may appear before the nested project folder.
-      if (await fileExists(ncHost, userId, OPENPROJECT_NC_GROUP, authorization)) {
+      if (groupStatus >= 200 && groupStatus < 300) {
         logInfo(
           'AMPF Team Folder mount visible to %s; waiting for project folder %s',
           user.username,
@@ -874,6 +902,7 @@ export async function waitForAmpfFolderVisibleToUser(
         );
       }
     } catch (error: unknown) {
+      lastProbe = `probe error: ${getErrorMessage(error)}`;
       logWarn(
         'AMPF visibility probe for %s failed: %s',
         user.username,
@@ -883,9 +912,63 @@ export async function waitForAmpfFolderVisibleToUser(
     await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
   }
 
+  const dump = await dumpAmpfVisibilityTimeout(user, projectPath);
   throw new Error(
-    `Timed out waiting for AMPF folder '${projectPath}' to become visible to '${user.username}'`,
+    `Timed out waiting for AMPF folder '${projectPath}' to become visible to '${user.username}' (${lastProbe}; ${dump})`,
   );
+}
+
+async function listAmpfDumpNames(folderPath: string, user: TestUser): Promise<string> {
+  try {
+    const names = await listNextcloudChildFolderNames(folderPath, user);
+    return names.length > 0 ? names.join(', ') : '(empty)';
+  } catch (error: unknown) {
+    return `list failed: ${getErrorMessage(error)}`;
+  }
+}
+
+async function nextcloudGroupsForUserId(userId: string): Promise<string> {
+  const hosts = resolveHosts(resolveEnvName());
+  const ncHost = resolveHostname(hosts.nextcloud) || hosts.nextcloud;
+  const response = await tlsFetch(
+    `https://${ncHost}/ocs/v1.php/cloud/users/${encodeURIComponent(userId)}/groups?format=json`,
+    {
+      headers: {
+        authorization: `Basic ${buildNextcloudBasicAuth(NC_ADMIN_USER)}`,
+        'OCS-APIRequest': 'true',
+        accept: 'application/json',
+      },
+    },
+  );
+  const text = await response.text();
+  if (!response.ok) {
+    return `groups HTTP ${response.status}: ${text.slice(0, 200)}`;
+  }
+  try {
+    const data = JSON.parse(text) as { ocs?: { data?: { groups?: string[] } } };
+    const groups = data.ocs?.data?.groups ?? [];
+    return groups.length > 0 ? groups.join(', ') : '(none)';
+  } catch (error: unknown) {
+    return `groups parse failed: ${getErrorMessage(error)}`;
+  }
+}
+
+async function dumpAmpfVisibilityTimeout(user: TestUser, projectPath: string): Promise<string> {
+  const seedUser = testConfig.setupMethod === 'oauth2' ? OLIVER_OAUTH_USER : ALICE_USER;
+  const parts: string[] = [];
+  try {
+    const { userId } = await withWebDavAuth(user);
+    parts.push(`ncGroups=${await nextcloudGroupsForUserId(userId)}`);
+  } catch (error: unknown) {
+    parts.push(`ncGroups failed: ${getErrorMessage(error)}`);
+  }
+  parts.push(`${user.username} root=[${await listAmpfDumpNames('', user)}]`);
+  parts.push(`${user.username} OpenProject=[${await listAmpfDumpNames(OPENPROJECT_NC_GROUP, user)}]`);
+  parts.push(`${seedUser.username} OpenProject=[${await listAmpfDumpNames(OPENPROJECT_NC_GROUP, seedUser)}]`);
+  parts.push(`wanted=${projectPath}`);
+  const dump = parts.join('; ');
+  logWarn('AMPF visibility timeout dump for %s: %s', user.username, dump);
+  return dump;
 }
 
 /**
