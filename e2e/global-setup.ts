@@ -8,6 +8,7 @@ import { getErrorMessage } from './utils/error-utils';
 import { logInfo, logError, logWarn } from './utils/logger';
 import { resolveEnvName, resolveHosts } from './utils/env-hosts';
 import { resolveSetupMethod } from './utils/config';
+import { writeSeedSnapshot } from './utils/seeded-data';
 
 /**
  * Global setup that runs before all tests.
@@ -101,6 +102,13 @@ async function globalSetup(config: FullConfig) {
   logInfo(`Team Folders:     ${detectedVersions.NEXTCLOUD_TEAM_FOLDERS_VERSION}`);
   logInfo(`Keycloak:         ${detectedVersions.KEYCLOAK_VERSION}  (${hosts.keycloak})`);
   logInfo('='.repeat(60) + '\n');
+
+  try {
+    await writeSeedSnapshot();
+  } catch (error: unknown) {
+    logError('Seed snapshot failed:', getErrorMessage(error));
+    throw error;
+  }
 
   // ── Step 3: Verify Keycloak ROPC for SSO Nextcloud WebDAV ────────
   // keycloak.sh provisions it; oauth2 WebDAV uses Basic auth and does not need it.

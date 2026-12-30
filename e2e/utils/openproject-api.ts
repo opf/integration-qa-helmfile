@@ -635,13 +635,118 @@ export async function deleteNextcloudProjectStorage(
     return false;
   }
 
-  await apiRequest(`/project_storages/${linked.id}`, 'DELETE', credentials);
+  // OP 18.1 API v3 project_storages is GET-only; admin UI DELETE is the unlink path.
+  await deleteProjectStorageViaAdminUi(nextcloudStorage.id, linked.id, credentials);
   logInfo(
     'Deleted Nextcloud project storage #%s from %s',
     linked.id,
     projectIdentifier,
   );
   return true;
+}
+
+function cookieHeader(jar: Map<string, string>): string {
+  return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+function storeResponseCookies(jar: Map<string, string>, response: Response): void {
+  const raw =
+    typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
+  for (const entry of raw) {
+    const pair = entry.split(';', 1)[0];
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (!value || /(?:^|;\s*)max-age=0(?:;|$)/i.test(entry)) jar.delete(name);
+    else jar.set(name, value);
+  }
+}
+
+/** Follow redirects manually so Set-Cookie from 2FA/login hops is kept. */
+async function fetchWithCookies(
+  url: string,
+  jar: Map<string, string>,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<Response> {
+  let current = url;
+  let method = init.method ?? 'GET';
+  let body = init.body;
+  for (let hop = 0; hop < 10; hop++) {
+    const response = await tlsFetch(current, {
+      method,
+      headers: { ...init.headers, cookie: cookieHeader(jar) },
+      body,
+      redirect: 'manual',
+    });
+    storeResponseCookies(jar, response);
+    if (response.status < 300 || response.status >= 400) return response;
+    const location = response.headers.get('location');
+    if (!location) return response;
+    current = new URL(location, current).href;
+    method = 'GET';
+    body = undefined;
+  }
+  throw new Error(`Too many redirects fetching ${url}`);
+}
+
+async function deleteProjectStorageViaAdminUi(
+  storageId: number,
+  projectStorageId: number,
+  credentials: AdminCredentials,
+): Promise<void> {
+  const origin = `https://${testConfig.openproject.host}`;
+  const jar = new Map<string, string>();
+
+  const loginPage = await fetchWithCookies(`${origin}/login`, jar);
+  const loginHtml = await loginPage.text();
+  const loginToken = loginHtml.match(/name="authenticity_token" value="([^"]+)"/)?.[1];
+  if (!loginToken) {
+    throw new Error('OpenProject login page missing authenticity_token');
+  }
+
+  await fetchWithCookies(`${origin}/login`, jar, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      authenticity_token: loginToken,
+      username: credentials.username,
+      password: credentials.password,
+      login: 'Sign in',
+    }).toString(),
+  });
+
+  const projectsPage = await fetchWithCookies(
+    `${origin}/admin/settings/storages/${storageId}/project_storages`,
+    jar,
+  );
+  const projectsHtml = await projectsPage.text();
+  if (projectsHtml.includes('name="username"') || projectsPage.url.includes('/login')) {
+    throw new Error('OpenProject admin login failed before project storage delete');
+  }
+  const csrf = projectsHtml.match(/name="csrf-token" content="([^"]+)"/)?.[1];
+  if (!csrf) {
+    throw new Error('OpenProject admin storage projects page missing csrf-token');
+  }
+
+  const deleteResponse = await tlsFetch(
+    `${origin}/admin/settings/storages/${storageId}/project_storages/${projectStorageId}`,
+    {
+      method: 'DELETE',
+      headers: {
+        cookie: cookieHeader(jar),
+        'X-CSRF-Token': csrf,
+        Accept: 'text/vnd.turbo-stream.html, text/html',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    },
+  );
+  if (!deleteResponse.ok) {
+    const body = await deleteResponse.text();
+    throw new Error(
+      `Admin UI delete of project storage #${projectStorageId} failed: HTTP ${deleteResponse.status} - ${body.slice(0, 200)}`,
+    );
+  }
 }
 
 export async function listWorkPackageFileLinks(
@@ -744,14 +849,24 @@ export async function findFirstWorkPackageIdInProject(
   const filters = JSON.stringify([
     { project: { operator: '=', values: [String(project.id)] } },
   ]);
+  const sortBy = encodeURIComponent(JSON.stringify([['id', 'asc']]));
   const collection = await apiRequest<{
     _embedded?: { elements?: Array<{ id: number }> };
   }>(
-    `/work_packages?filters=${encodeURIComponent(filters)}&pageSize=1`,
+    `/work_packages?filters=${encodeURIComponent(filters)}&pageSize=1&sortBy=${sortBy}`,
     'GET',
     credentials,
   );
   return collection._embedded?.elements?.[0]?.id;
+}
+
+/** GET a storage file by HAL href (`/api/v3/storages/:id/files/:fileId`). */
+export async function getStorageFileByHref(
+  href: string,
+  credentials: AdminCredentials = DEFAULT_ADMIN_CREDENTIALS,
+): Promise<{ id: string; name: string }> {
+  const endpoint = href.replace(/^.*\/api\/v3/, '');
+  return apiRequest<{ id: string; name: string }>(endpoint, 'GET', credentials);
 }
 
 /** Find a work package id by exact subject within a project (API — not display DEMO-N labels). */

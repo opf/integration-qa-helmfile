@@ -27,11 +27,18 @@ export class OpenProjectLoginPage extends OpenProjectBasePage {
     super(page);
   }
 
+  /** OP 18 uses "Sign in to OpenProject"; OP 17 and earlier use "Sign in". */
+  private signInHeading() {
+    return this.getLocator('signInText').or(this.getLocator('signInTextLegacy'));
+  }
+
   async waitForReady(): Promise<void> {
-    // Wait for the page to be stable first
     await this.page.waitForLoadState('domcontentloaded', { timeout: 10000 });
-    // Then wait for the sign in heading to be visible
-    await this.getLocator('signInText').first().waitFor({ state: 'visible', timeout: 10000 });
+    // Username field is stable across OP versions; headings are not.
+    await this.getLocator('usernameInputById')
+      .or(this.signInHeading())
+      .first()
+      .waitFor({ state: 'visible', timeout: 10000 });
   }
 
   async fillUsername(username: string): Promise<void> {
@@ -204,7 +211,7 @@ export class OpenProjectLoginPage extends OpenProjectBasePage {
   async loginIfPrompted(username: string, password: string, timeoutMs = 8000): Promise<boolean> {
     // Only treat a real login page as a prompt — Activity/WP pages must not force Keycloak.
     const onLoginUrl = this.page.url().includes('/login');
-    const signIn = this.getLocator('signInText').first();
+    const signIn = this.signInHeading().first();
     if (!onLoginUrl) {
       const arrived = await Promise.race([
         this.page

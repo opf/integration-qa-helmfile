@@ -7,7 +7,7 @@ import {
   uploadedFileName,
   keepBothSiblingPattern,
   replacedFileBody,
-  ampProjectFolder,
+  ampfProjectFolder,
   cleanupCollisionArtifacts,
   createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
@@ -68,7 +68,7 @@ test.describe('Files Tab Management', dualSetupTags, () => {
 
   test.beforeAll(async () => {
     if (!isSetupMethod('sso-external', 'oauth2')) return;
-    workPackageId = await createIsolatedDemoWorkPackage('Files-tab management');
+    workPackageId = (await createIsolatedDemoWorkPackage('Files-tab management')).id;
   });
 
   test(
@@ -101,7 +101,7 @@ test.describe('Files Tab Management', dualSetupTags, () => {
           await filePicker.waitForFilesPickerReady(uploadedFileName);
           await expect(filePicker.getLocator('filesPickerModal')).toBeVisible();
           if (isOauth2Setup()) {
-            await filePicker.ensureAtAmpfProjectFolder(ampProjectFolder);
+            await filePicker.ensureAtAmpfProjectFolder(await ampfProjectFolder());
           }
         },
       );
@@ -194,7 +194,7 @@ test.describe('Files Tab Management', dualSetupTags, () => {
           await filePicker.waitForFilesPickerReady(uploadedFileName);
           await expect(filePicker.getLocator('filesPickerModal')).toBeVisible();
           if (isOauth2Setup()) {
-            await filePicker.ensureAtAmpfProjectFolder(ampProjectFolder);
+            await filePicker.ensureAtAmpfProjectFolder(await ampfProjectFolder());
           }
         },
       );
@@ -215,7 +215,7 @@ test.describe('Files Tab Management', dualSetupTags, () => {
             async () => {
               if (isOauth2Setup()) {
                 const body = await downloadNextcloudFileText(
-                  `OpenProject/${ampProjectFolder}/${uploadedFileName}`,
+                  `OpenProject/${await ampfProjectFolder()}/${uploadedFileName}`,
                   user,
                 );
                 return body.includes('collision-replace-marker');
@@ -259,7 +259,7 @@ test.describe('Files Tab Management', dualSetupTags, () => {
           await filePicker.waitForFilesPickerReady(uploadedFileName);
           await expect(filePicker.getLocator('filesPickerModal')).toBeVisible();
           if (isOauth2Setup()) {
-            await filePicker.ensureAtAmpfProjectFolder(ampProjectFolder);
+            await filePicker.ensureAtAmpfProjectFolder(await ampfProjectFolder());
           }
         },
       );

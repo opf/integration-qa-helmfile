@@ -39,7 +39,7 @@ export class NextcloudTextPage extends NextcloudBasePage {
     if (!(await row.isVisible({ timeout: 8000 }).catch(() => false))) {
       if (await openByName()) {
         await this.waitForEditor();
-        await expect(this.getLocator('textViewerFileName').first()).toContainText(fileName, {
+        await expect(this.page.getByRole('dialog', { name: fileName })).toBeVisible({
           timeout: 20000,
         });
         logInfo('Opened Nextcloud Text document %s via name/card', fileName);
@@ -57,7 +57,7 @@ export class NextcloudTextPage extends NextcloudBasePage {
       await row.dblclick();
     }
     await this.waitForEditor();
-    await expect(this.getLocator('textViewerFileName').first()).toContainText(fileName, {
+    await expect(this.page.getByRole('dialog', { name: fileName })).toBeVisible({
       timeout: 20000,
     });
     logInfo('Opened Nextcloud Text document %s', fileName);

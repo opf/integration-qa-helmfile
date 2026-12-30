@@ -13,7 +13,7 @@ import {
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
-  DEMO_WORK_PACKAGE_ID,
+  demoProbeWorkPackageId,
   ensureFilesTabNextcloudConnected,
   prepareIntegrationUserForDemoStorage,
 } from '../shared';
@@ -42,12 +42,13 @@ test.describe('OAuth Re-Authentication on Revoked Token', oauth2Tags, () => {
           OLIVER_OAUTH_USER.password,
         );
         await homePage.waitForReady();
-        await filesTab.navigateToDemoProjectWorkPackage(DEMO_WORK_PACKAGE_ID);
+        const probeWpId = await demoProbeWorkPackageId();
+        await filesTab.navigateToDemoProjectWorkPackage(probeWpId);
         await filesTab.openWorkPackageFilesTabIfNeeded();
         await ensureFilesTabNextcloudConnected(
           page,
           filesTab,
-          DEMO_WORK_PACKAGE_ID,
+          probeWpId,
           OLIVER_OAUTH_USER,
         );
       } catch (error: unknown) {
@@ -78,7 +79,7 @@ test.describe('OAuth Re-Authentication on Revoked Token', oauth2Tags, () => {
         'Reload OpenProject WP Files tab and verify the user is gracefully prompted with Login to Nextcloud button',
         async () => {
           logInfo('TC-2269', 'Step 2: Reloading Files tab expecting Nextcloud login prompt');
-          await filesTab.navigateToDemoProjectWorkPackageFiles(DEMO_WORK_PACKAGE_ID);
+          await filesTab.navigateToDemoProjectWorkPackageFiles(await demoProbeWorkPackageId());
           await filesTab.openWorkPackageFilesTabIfNeeded();
           await filesTab.waitForNextcloudLoginPrompt(60000);
           await expect(filesTab.getStorageLoginPromptLocator()).toBeVisible();

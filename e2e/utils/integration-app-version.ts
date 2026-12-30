@@ -46,6 +46,48 @@ interface GithubReleaseResponse {
   tag_name?: string;
 }
 
+function parseLooseVersion(
+  version: string,
+  missing: number,
+): [number, number, number] | null {
+  const match = version.trim().match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  if (!match) {
+    return null;
+  }
+  return [
+    Number(match[1]),
+    match[2] !== undefined ? Number(match[2]) : missing,
+    match[3] !== undefined ? Number(match[3]) : missing,
+  ];
+}
+
+function compareLoose(
+  a: [number, number, number],
+  b: [number, number, number],
+): number {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) {
+      return a[i] - b[i];
+    }
+  }
+  return 0;
+}
+
+/** NC info.xml bounds like min-version="33" max-version="35" include the whole major. */
+export function nextcloudSupportsIntegrationApp(
+  nextcloudVersion: string,
+  minVersion: string,
+  maxVersion: string,
+): boolean | null {
+  const nc = parseLooseVersion(nextcloudVersion, 0);
+  const min = parseLooseVersion(minVersion, 0);
+  const max = parseLooseVersion(maxVersion, 999);
+  if (!nc || !min || !max) {
+    return null;
+  }
+  return compareLoose(nc, min) >= 0 && compareLoose(nc, max) <= 0;
+}
+
 export async function fetchLatestMarketplaceIntegrationAppVersion(): Promise<string | null> {
   try {
     const response = await tlsFetch(GITHUB_LATEST_RELEASE, {
@@ -71,9 +113,69 @@ export async function fetchLatestMarketplaceIntegrationAppVersion(): Promise<str
   }
 }
 
+export async function fetchMarketplaceIntegrationAppNextcloudConstraint(
+  marketplaceVersion: string,
+): Promise<{ minVersion: string; maxVersion: string } | null> {
+  const tag = marketplaceVersion.trim().replace(/^v/, '');
+  if (!tag) {
+    return null;
+  }
+  const url =
+    `https://raw.githubusercontent.com/nextcloud/integration_openproject/v${tag}/appinfo/info.xml`;
+  try {
+    const response = await tlsFetch(url);
+    if (!response.ok) {
+      logWarn(
+        '[integration-app-version] Marketplace info.xml HTTP',
+        String(response.status),
+      );
+      return null;
+    }
+    const xml = await response.text();
+    const dep = xml.match(/<nextcloud\b([^>]*)\/?>/i)?.[1] ?? '';
+    const minVersion = dep.match(/\bmin-version="([^"]+)"/)?.[1];
+    const maxVersion = dep.match(/\bmax-version="([^"]+)"/)?.[1];
+    if (!minVersion || !maxVersion) {
+      logWarn('[integration-app-version] Marketplace info.xml missing Nextcloud min/max');
+      return null;
+    }
+    return { minVersion, maxVersion };
+  } catch (error: unknown) {
+    logWarn(
+      '[integration-app-version] Failed to fetch marketplace info.xml:',
+      getErrorMessage(error),
+    );
+    return null;
+  }
+}
+
 export interface MarketplaceInstallSkipDecision {
   skip: boolean;
   reason: string;
+}
+
+export async function shouldSkipMarketplaceUpgradeOnNextcloud(
+  nextcloudVersion: string,
+  marketplaceVersion: string,
+): Promise<MarketplaceInstallSkipDecision> {
+  const constraint = await fetchMarketplaceIntegrationAppNextcloudConstraint(marketplaceVersion);
+  if (!constraint) {
+    return { skip: false, reason: '' };
+  }
+  const supported = nextcloudSupportsIntegrationApp(
+    nextcloudVersion,
+    constraint.minVersion,
+    constraint.maxVersion,
+  );
+  if (supported === false) {
+    return {
+      skip: true,
+      reason:
+        `Marketplace ${marketplaceVersion} requires Nextcloud ${constraint.minVersion}–${constraint.maxVersion}; ` +
+        `this stack is ${nextcloudVersion}; cannot test marketplace upgrade`,
+    };
+  }
+  return { skip: false, reason: '' };
 }
 
 /**

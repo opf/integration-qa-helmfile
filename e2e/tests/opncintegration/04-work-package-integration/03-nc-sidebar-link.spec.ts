@@ -30,6 +30,7 @@ const TEST_FILE_CONTENT = `Sidebar link test file created at ${new Date().toISOS
 test.describe('Work Package Integration - Nextcloud Sidebar Linking', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
   let workPackageId: number | undefined;
+  let workPackageSubject = '';
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -65,7 +66,9 @@ test.describe('Work Package Integration - Nextcloud Sidebar Linking', dualSetupT
       logInfo('TC-2244', 'Setup: ensuring user session and uploading test file %s', TEST_FILE_NAME);
       try {
         await prepareIntegrationUserForDemoStorage(page);
-        workPackageId = await createIsolatedDemoWorkPackage('NC sidebar link');
+        const created = await createIsolatedDemoWorkPackage('NC sidebar link');
+        workPackageId = created.id;
+        workPackageSubject = created.subject;
         await uploadNextcloudFile(TEST_FILE_NAME, TEST_FILE_CONTENT, user);
       } catch (error: unknown) {
         logError('TC-2244', 'Setup failed:', getErrorMessage(error));
@@ -95,7 +98,7 @@ test.describe('Work Package Integration - Nextcloud Sidebar Linking', dualSetupT
         'In the work package search field, type the work package ID or subject and select it from dropdown',
         async () => {
           logInfo('TC-2244', 'Step 3: Searching and linking WP #%s', wpId);
-          await filesPage.linkWorkPackageFromSidebar(wpId);
+          await filesPage.linkWorkPackageFromSidebar(wpId, workPackageSubject);
           const isLinked = await filesPage.hasLinkedWorkPackage(wpId);
           expect(isLinked).toBe(true);
         },

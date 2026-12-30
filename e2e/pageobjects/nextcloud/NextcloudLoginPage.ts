@@ -173,7 +173,7 @@ export class NextcloudLoginPage extends NextcloudBasePage {
         },
         { timeout: 30000, waitUntil: 'domcontentloaded' },
       );
-      await this.dismissFirstRunWizardIfPresent(3000).catch(() => false);
+      await this.dismissFirstRunWizardIfPresent(8000).catch(() => false);
       return new NextcloudDashboardPage(this.page);
     }
 

@@ -345,10 +345,9 @@ export class OpenProjectAdminStoragesPage extends OpenProjectBasePage {
     if (await runNow.isVisible({ timeout: 3000 }).catch(() => false)) {
       await runNow.click();
       await this.waitForHealthProbeSettled();
-      return;
     }
 
-    // After a prior probe, the sidebar only offers "Open full health report".
+    // Check rows live on the full report; the details sidebar only shows a summary.
     await openReport.waitFor({ state: 'visible', timeout: 15000 });
     await openReport.click();
     await this.page

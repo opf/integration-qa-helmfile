@@ -93,6 +93,18 @@ export const BRIAN_USER: TestUser = {
 };
 
 /**
+ * Dedicated Keycloak OpenProject admin for sso-external storage-admin UI.
+ * Created at test time; Alice/Brian stay non-admin members.
+ */
+export const SSO_STORAGE_ADMIN_USER: TestUser = {
+  username: envOrDefault('E2E_SSO_STORAGE_ADMIN_USER', 'storageadmin'),
+  password: envOrDefault('E2E_SSO_STORAGE_ADMIN_PASS', '1234', 'E2E_USER_PASS', { secret: true }),
+  firstName: 'Storage',
+  lastName: 'Admin',
+  email: envOrDefault('E2E_SSO_STORAGE_ADMIN_EMAIL', 'storageadmin@example.com'),
+};
+
+/**
  * Oliver Oauth — local (non-SSO) user for SETUP_METHOD=oauth2 flows.
  * Provisioned via OpenProject API + Nextcloud OCS (not Keycloak).
  * Display name: "Oliver Oauth".

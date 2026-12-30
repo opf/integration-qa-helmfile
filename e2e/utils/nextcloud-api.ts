@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ADMIN_USER, NC_ADMIN_USER } from './test-users';
+import { ADMIN_USER, ALICE_USER, NC_ADMIN_USER, OLIVER_OAUTH_USER } from './test-users';
 import { getErrorMessage } from './error-utils';
 import { resolveEnvName, resolveHosts } from './env-hosts';
 import { resolveHostname } from './url-helpers';
@@ -9,7 +9,6 @@ import { testConfig } from './config';
 import type { TestUser } from './test-users';
 
 const OPENPROJECT_NC_GROUP = 'OpenProject';
-const DEFAULT_AMPF_PROJECT_FOLDER = 'Demo project (1)';
 const KC_REALM = process.env.E2E_KC_REALM || 'opnc';
 const KC_NC_CLIENT_ID = process.env.E2E_KC_NC_CLIENT_ID || 'nextcloud';
 let cachedNcClientSecret: string | undefined;
@@ -63,6 +62,79 @@ async function getKeycloakAdminToken(kcHost: string): Promise<string> {
     throw new Error('Keycloak token response missing access_token');
   }
   return data.access_token;
+}
+
+async function findKeycloakRealmUserId(
+  kcHost: string,
+  adminToken: string,
+  username: string,
+): Promise<string | undefined> {
+  const response = await tlsFetch(
+    `https://${kcHost}/admin/realms/${KC_REALM}/users?username=${encodeURIComponent(username)}&exact=true`,
+    { headers: { authorization: `Bearer ${adminToken}` } },
+  );
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Keycloak user lookup failed for ${username}: HTTP ${response.status} ${response.statusText} - ${text}`,
+    );
+  }
+  const users = (await response.json()) as Array<{ id?: string }>;
+  return users[0]?.id;
+}
+
+/**
+ * Idempotently create a Keycloak realm user for SSO E2E.
+ * Existing users keep their id; password is reset to the current test password.
+ */
+export async function ensureKeycloakRealmUser(user: TestUser): Promise<void> {
+  const hosts = resolveHosts(resolveEnvName());
+  const kcHost = hosts.keycloak;
+  const adminToken = await getKeycloakAdminToken(kcHost);
+  const auth = { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' };
+  let userId = await findKeycloakRealmUserId(kcHost, adminToken, user.username);
+
+  if (!userId) {
+    const createResponse = await tlsFetch(`https://${kcHost}/admin/realms/${KC_REALM}/users`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        username: user.username,
+        firstName: user.firstName ?? user.username,
+        lastName: user.lastName ?? 'User',
+        email: user.email ?? `${user.username}@example.com`,
+        emailVerified: true,
+        enabled: true,
+        credentials: [{ type: 'password', value: user.password, temporary: false }],
+      }),
+    });
+    if (!createResponse.ok && createResponse.status !== 409) {
+      const text = await createResponse.text();
+      throw new Error(
+        `Keycloak user create failed for ${user.username}: HTTP ${createResponse.status} ${createResponse.statusText} - ${text}`,
+      );
+    }
+    userId = await findKeycloakRealmUserId(kcHost, adminToken, user.username);
+    if (!userId) {
+      throw new Error(`Keycloak user ${user.username} was not found after create`);
+    }
+    logInfo('Ensured Keycloak user %s', user.username);
+  }
+
+  const resetResponse = await tlsFetch(
+    `https://${kcHost}/admin/realms/${KC_REALM}/users/${userId}/reset-password`,
+    {
+      method: 'PUT',
+      headers: auth,
+      body: JSON.stringify({ type: 'password', value: user.password, temporary: false }),
+    },
+  );
+  if (!resetResponse.ok) {
+    const text = await resetResponse.text();
+    throw new Error(
+      `Keycloak password reset failed for ${user.username}: HTTP ${resetResponse.status} ${resetResponse.statusText} - ${text}`,
+    );
+  }
 }
 
 interface KeycloakProtocolMapper {
@@ -518,6 +590,56 @@ async function fileExists(
   return response.ok;
 }
 
+async function webDavHeadStatus(
+  ncHost: string,
+  userId: string,
+  filePath: string,
+  authorization: string,
+): Promise<number> {
+  const response = await tlsFetch(buildWebDavUrl(ncHost, userId, filePath), {
+    method: 'HEAD',
+    headers: { authorization },
+  });
+  return response.status;
+}
+
+/** Child folder names under a WebDAV path (Depth: 1). */
+export async function listNextcloudChildFolderNames(
+  folderPath: string,
+  user: TestUser,
+): Promise<string[]> {
+  const { ncHost, userId, authorization } = await withWebDavAuth(user);
+  const response = await tlsFetch(buildWebDavUrl(ncHost, userId, folderPath), {
+    method: 'PROPFIND',
+    headers: {
+      authorization,
+      Depth: '1',
+      'content-type': 'application/xml',
+    },
+    body:
+      '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `Nextcloud WebDAV PROPFIND failed for ${folderPath}: HTTP ${response.status} ${response.statusText} - ${text}`,
+    );
+  }
+  const xml = await response.text();
+  const hrefs = [...xml.matchAll(/<(?:[\w]+:)?href>([^<]+)<\/(?:[\w]+:)?href>/gi)].map((match) =>
+    decodeURIComponent(match[1]),
+  );
+  const prefix = `/remote.php/dav/files/${userId}/${folderPath}`.replace(/\/+$/, '');
+  const names: string[] = [];
+  for (const href of hrefs) {
+    const pathOnly = href.replace(/^https?:\/\/[^/]+/, '').replace(/\/+$/, '');
+    if (pathOnly === prefix || !pathOnly.startsWith(`${prefix}/`)) continue;
+    const rest = pathOnly.slice(prefix.length + 1);
+    if (rest && !rest.includes('/')) names.push(rest);
+  }
+  return names;
+}
+
 async function deleteFile(
   ncHost: string,
   userId: string,
@@ -740,21 +862,38 @@ export async function waitForAmpfFolderVisibleToUser(
     pollIntervalMs?: number;
   } = {},
 ): Promise<void> {
-  const projectFolder = options.projectFolder ?? DEFAULT_AMPF_PROJECT_FOLDER;
+  const projectFolder = options.projectFolder;
+  if (!projectFolder) {
+    throw new Error('waitForAmpfFolderVisibleToUser requires projectFolder');
+  }
   const timeoutMs = options.timeoutMs ?? 300_000;
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;
   const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
+  let lastProbe = 'no probe yet';
+  let lastProbeKey = '';
 
   while (Date.now() < deadline) {
     try {
       const { ncHost, userId, authorization } = await withWebDavAuth(user);
-      if (await fileExists(ncHost, userId, projectPath, authorization)) {
-        logInfo('AMPF folder visible to %s at %s', user.username, projectPath);
+      const folderStatus = await webDavHeadStatus(ncHost, userId, projectPath, authorization);
+      const groupStatus = await webDavHeadStatus(
+        ncHost,
+        userId,
+        OPENPROJECT_NC_GROUP,
+        authorization,
+      );
+      lastProbe = `userId=${userId} OpenProject=${groupStatus} ${projectPath}=${folderStatus}`;
+      if (folderStatus >= 200 && folderStatus < 300) {
+        logInfo('AMPF folder visible to %s at %s (%s)', user.username, projectPath, lastProbe);
         return;
       }
+      if (lastProbe !== lastProbeKey) {
+        logWarn('AMPF visibility probe %s: %s', user.username, lastProbe);
+        lastProbeKey = lastProbe;
+      }
       // Team Folder mount may appear before the nested project folder.
-      if (await fileExists(ncHost, userId, OPENPROJECT_NC_GROUP, authorization)) {
+      if (groupStatus >= 200 && groupStatus < 300) {
         logInfo(
           'AMPF Team Folder mount visible to %s; waiting for project folder %s',
           user.username,
@@ -762,6 +901,7 @@ export async function waitForAmpfFolderVisibleToUser(
         );
       }
     } catch (error: unknown) {
+      lastProbe = `probe error: ${getErrorMessage(error)}`;
       logWarn(
         'AMPF visibility probe for %s failed: %s',
         user.username,
@@ -771,9 +911,63 @@ export async function waitForAmpfFolderVisibleToUser(
     await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
   }
 
+  const dump = await dumpAmpfVisibilityTimeout(user, projectPath);
   throw new Error(
-    `Timed out waiting for AMPF folder '${projectPath}' to become visible to '${user.username}'`,
+    `Timed out waiting for AMPF folder '${projectPath}' to become visible to '${user.username}' (${lastProbe}; ${dump})`,
   );
+}
+
+async function listAmpfDumpNames(folderPath: string, user: TestUser): Promise<string> {
+  try {
+    const names = await listNextcloudChildFolderNames(folderPath, user);
+    return names.length > 0 ? names.join(', ') : '(empty)';
+  } catch (error: unknown) {
+    return `list failed: ${getErrorMessage(error)}`;
+  }
+}
+
+async function nextcloudGroupsForUserId(userId: string): Promise<string> {
+  const hosts = resolveHosts(resolveEnvName());
+  const ncHost = resolveHostname(hosts.nextcloud) || hosts.nextcloud;
+  const response = await tlsFetch(
+    `https://${ncHost}/ocs/v1.php/cloud/users/${encodeURIComponent(userId)}/groups?format=json`,
+    {
+      headers: {
+        authorization: `Basic ${buildNextcloudBasicAuth(NC_ADMIN_USER)}`,
+        'OCS-APIRequest': 'true',
+        accept: 'application/json',
+      },
+    },
+  );
+  const text = await response.text();
+  if (!response.ok) {
+    return `groups HTTP ${response.status}: ${text.slice(0, 200)}`;
+  }
+  try {
+    const data = JSON.parse(text) as { ocs?: { data?: { groups?: string[] } } };
+    const groups = data.ocs?.data?.groups ?? [];
+    return groups.length > 0 ? groups.join(', ') : '(none)';
+  } catch (error: unknown) {
+    return `groups parse failed: ${getErrorMessage(error)}`;
+  }
+}
+
+async function dumpAmpfVisibilityTimeout(user: TestUser, projectPath: string): Promise<string> {
+  const seedUser = testConfig.setupMethod === 'oauth2' ? OLIVER_OAUTH_USER : ALICE_USER;
+  const parts: string[] = [];
+  try {
+    const { userId } = await withWebDavAuth(user);
+    parts.push(`ncGroups=${await nextcloudGroupsForUserId(userId)}`);
+  } catch (error: unknown) {
+    parts.push(`ncGroups failed: ${getErrorMessage(error)}`);
+  }
+  parts.push(`${user.username} root=[${await listAmpfDumpNames('', user)}]`);
+  parts.push(`${user.username} OpenProject=[${await listAmpfDumpNames(OPENPROJECT_NC_GROUP, user)}]`);
+  parts.push(`${seedUser.username} OpenProject=[${await listAmpfDumpNames(OPENPROJECT_NC_GROUP, seedUser)}]`);
+  parts.push(`wanted=${projectPath}`);
+  const dump = parts.join('; ');
+  logWarn('AMPF visibility timeout dump for %s: %s', user.username, dump);
+  return dump;
 }
 
 /**
@@ -788,20 +982,28 @@ export async function waitForAmpfFolderHiddenFromUser(
     pollIntervalMs?: number;
   } = {},
 ): Promise<void> {
-  const projectFolder = options.projectFolder ?? DEFAULT_AMPF_PROJECT_FOLDER;
+  const projectFolder = options.projectFolder;
+  if (!projectFolder) {
+    throw new Error('waitForAmpfFolderHiddenFromUser requires projectFolder');
+  }
   const timeoutMs = options.timeoutMs ?? 300_000;
   const pollIntervalMs = options.pollIntervalMs ?? 5_000;
   const deadline = Date.now() + timeoutMs;
   const projectPath = `${OPENPROJECT_NC_GROUP}/${projectFolder}`;
+  let lastProbe = 'no probe yet';
 
   while (Date.now() < deadline) {
     try {
       const { ncHost, userId, authorization } = await withWebDavAuth(user);
-      if (!(await fileExists(ncHost, userId, projectPath, authorization))) {
-        logInfo('AMPF folder hidden from %s at %s', user.username, projectPath);
+      const status = await webDavHeadStatus(ncHost, userId, projectPath, authorization);
+      lastProbe = `userId=${userId} ${projectPath}=${status}`;
+      // Only a missing folder counts as hidden. 401/5xx mean the probe failed.
+      if (status === 404 || status === 403) {
+        logInfo('AMPF folder hidden from %s at %s (%s)', user.username, projectPath, lastProbe);
         return;
       }
     } catch (error: unknown) {
+      lastProbe = `probe error: ${getErrorMessage(error)}`;
       logWarn(
         'AMPF hiddenness probe for %s failed: %s',
         user.username,
@@ -812,7 +1014,7 @@ export async function waitForAmpfFolderHiddenFromUser(
   }
 
   throw new Error(
-    `Timed out waiting for AMPF folder '${projectPath}' to become hidden from '${user.username}'`,
+    `Timed out waiting for AMPF folder '${projectPath}' to become hidden from '${user.username}' (${lastProbe})`,
   );
 }
 

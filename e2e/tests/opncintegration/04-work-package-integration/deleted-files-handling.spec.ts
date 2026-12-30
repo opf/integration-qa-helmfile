@@ -7,7 +7,7 @@ import { deleteWorkPackageFileLinksByName } from '../../../utils/openproject-api
 import { deleteNextcloudFile, seedAmpfFolderWithFile } from '../../../utils/nextcloud-api';
 import { logInfo } from '../../../utils/logger';
 import {
-  ampProjectFolder,
+  ampfProjectFolder,
   createIsolatedDemoWorkPackage,
   deleteIsolatedDemoWorkPackage,
   dualSetupSquashCase,
@@ -20,7 +20,6 @@ import {
 const SEED_SUFFIX = Date.now();
 const SEED_FOLDER = `tc-2165-${SEED_SUFFIX}`;
 const SEEDED_FILE = `delete-${SEED_SUFFIX}.md`;
-const SEEDED_FILE_PATH = `OpenProject/${ampProjectFolder}/${SEED_FOLDER}/${SEEDED_FILE}`;
 
 const SSO_TITLE = 'Display and Handle Deleted Nextcloud Files in Files Tab';
 
@@ -67,7 +66,7 @@ test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags
         openProjectSession: true,
       });
       await homePage.waitForReady();
-      workPackageId = await createIsolatedDemoWorkPackage('Deleted-files handling');
+      workPackageId = (await createIsolatedDemoWorkPackage('Deleted-files handling')).id;
       const wpId = workPackageId;
 
       await filesTab.navigateToDemoProjectWorkPackage(wpId);
@@ -75,10 +74,13 @@ test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags
       await filesTab.openWorkPackageFilesTab();
       await ensureFilesTabNextcloudConnected(page, filesTab, wpId, user);
 
+      const projectFolder = await ampfProjectFolder();
+      const seededFilePath = `OpenProject/${projectFolder}/${SEED_FOLDER}/${SEEDED_FILE}`;
+
       await test.step('Log in to Nextcloud and upload file delete.md', async () => {
-        logInfo('Deleted-files', 'Step 1: Seeding %s via WebDAV AMPF helper', SEEDED_FILE_PATH);
+        logInfo('Deleted-files', 'Step 1: Seeding %s via WebDAV AMPF helper', seededFilePath);
         await seedAmpfFolderWithFile({
-          projectFolder: ampProjectFolder,
+          projectFolder,
           folderName: SEED_FOLDER,
           fileName: SEEDED_FILE,
           user,
@@ -116,8 +118,8 @@ test.describe('Work Package Integration - Deleted Files Handling', dualSetupTags
       );
 
       await test.step('Delete the file from the Nextcloud', async () => {
-        logInfo('Deleted-files', 'Step 3: Deleting %s from Nextcloud via WebDAV', SEEDED_FILE_PATH);
-        await deleteNextcloudFile(SEEDED_FILE_PATH, user);
+        logInfo('Deleted-files', 'Step 3: Deleting %s from Nextcloud via WebDAV', seededFilePath);
+        await deleteNextcloudFile(seededFilePath, user);
       });
 
       await test.step(

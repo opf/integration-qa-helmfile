@@ -1,7 +1,11 @@
 import { test, expect, dualSetupTags, skipUnlessSetupMethod, skipUnlessAmpf } from '../../base-test';
 import { squashTestCase } from '../../../utils/squash-metadata';
 import { NextcloudFilesPage } from '../../../pageobjects/nextcloud';
-import { waitForAmpfFolderVisibleToUser } from '../../../utils/nextcloud-api';
+import { OpenProjectWorkPackageFilesTab } from '../../../pageobjects/openproject';
+import {
+  waitForAmpfFolderHiddenFromUser,
+  waitForAmpfFolderVisibleToUser,
+} from '../../../utils/nextcloud-api';
 import { ensureUserIsProjectMember } from '../../../utils/openproject-api';
 import {
   ensureProjectHasNextcloudStorage,
@@ -11,18 +15,22 @@ import {
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError } from '../../../utils/logger';
 import {
-  ampProjectFolder,
-  ensureAmpfStorageSynced,
+  ampfProjectFolder,
+  demoProbeWorkPackageId,
+  ensureFilesTabNextcloudConnected,
   ensureSecondaryIntegrationUserProvisioned,
   loginNextcloudAsSecondaryUser,
+  loginOpenProjectAsSecondaryUser,
   loginOpenProjectAsStorageAdmin,
   secondaryIntegrationUser,
 } from '../shared';
 
 const DEMO_PROJECT = 'demo-project';
+const AMPF_WAIT_MS = 120_000;
 
 test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, () => {
-  test.describe.configure({ timeout: 360_000, lock: 'ampf-membership' });
+  // A CI retry would rerun with the user already connected and skip the first-connection check.
+  test.describe.configure({ timeout: 360_000, lock: 'ampf-membership', retries: 0 });
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -35,6 +43,7 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
     async ({ page }) => {
       const bob = secondaryIntegrationUser();
       const filesPage = new NextcloudFilesPage(page);
+      const filesTab = new OpenProjectWorkPackageFilesTab(page);
 
       logInfo('TC-2262', 'Setup: provision %s and ensure not a Demo member', bob.username);
       try {
@@ -56,8 +65,11 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       await test.step(
         'Identify a secondary test user Bob who is not yet a member of Demo Project',
         async () => {
-          logInfo('TC-2262', 'Step 1: Secondary user is %s', bob.username);
-          expect(bob.username.length).toBeGreaterThan(0);
+          logInfo('TC-2262', 'Step 1: %s is not a Demo member; waiting until the folder is hidden', bob.username);
+          await waitForAmpfFolderHiddenFromUser(bob, {
+            projectFolder: await ampfProjectFolder(),
+            timeoutMs: AMPF_WAIT_MS,
+          });
         },
       );
 
@@ -70,10 +82,12 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       await test.step(
         'Await background automatically managed storage sync job execution',
         async () => {
-          logInfo('TC-2262', 'Step 3: Running AMPF sync job then waiting for folder visibility');
-          await ensureAmpfStorageSynced(page);
+          logInfo('TC-2262', 'Step 3: %s opens the Files tab, then waiting for the folder', bob.username);
+          await loginOpenProjectAsSecondaryUser(page);
+          await ensureFilesTabNextcloudConnected(page, filesTab, await demoProbeWorkPackageId(), bob);
           await waitForAmpfFolderVisibleToUser(bob, {
-            projectFolder: ampProjectFolder,
+            projectFolder: await ampfProjectFolder(),
+            timeoutMs: AMPF_WAIT_MS,
           });
         },
       );
@@ -89,9 +103,10 @@ test.describe('AMPF Folder Permission Sync on Member Addition', dualSetupTags, (
       await test.step(
         'Verify the Demo Project AMPF folder is now visible and accessible to Bob',
         async () => {
-          logInfo('TC-2262', 'Step 5: Opening AMPF folder %s', ampProjectFolder);
+          const folder = await ampfProjectFolder();
+          logInfo('TC-2262', 'Step 5: Opening AMPF folder %s', folder);
           await filesPage.openFolder('OpenProject');
-          await filesPage.openFolder(ampProjectFolder);
+          await filesPage.openFolder(folder);
           await filesPage.waitForReady();
         },
       );

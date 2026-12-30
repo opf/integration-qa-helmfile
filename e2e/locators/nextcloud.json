@@ -116,11 +116,11 @@
     },
     "openProjectIntegrationAppRow": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject'])"
+      "value": "tr:has(a[href*='integration_openproject']), li:has(a[href*='integration_openproject'])"
     },
     "openProjectIntegrationAppLink": {
       "by": "locator",
-      "value": "a[href*='settings/apps/enabled/integration_openproject'], a[href*='settings/apps/disabled/integration_openproject']"
+      "value": "a[href*='settings/apps/enabled/integration_openproject'], a[href*='settings/apps/disabled/integration_openproject'], a[href*='settings/apps/integration/integration_openproject']"
     },
     "openProjectIntegrationAppVersion": {
       "by": "locator",
@@ -128,15 +128,15 @@
     },
     "openProjectIntegrationDisableButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Disable')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Disable'), li:has(a[href*='integration_openproject']) button:has-text('Disable')"
     },
     "openProjectIntegrationEnableButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Enable')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Enable'), li:has(a[href*='integration_openproject']) button:has-text('Enable')"
     },
     "openProjectIntegrationUpdateButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Update')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Update'), li:has(a[href*='integration_openproject']) button:has-text('Update')"
     },
     "pageBody": {
       "by": "locator",
@@ -144,7 +144,7 @@
     },
     "openProjectIntegrationActionsButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button[aria-label='Actions'], tr:has(a[href*='integration_openproject']) button[aria-label*='Actions']"
+      "value": "tr:has(a[href*='integration_openproject']) button[aria-label='Actions'], tr:has(a[href*='integration_openproject']) button[aria-label*='Actions'], li:has(a[href*='integration_openproject']) button[aria-label='Actions'], li:has(a[href*='integration_openproject']) button[aria-label*='Actions']"
     },
     "openProjectIntegrationDisableMenuItem": {
       "by": "getByRole",
@@ -169,11 +169,11 @@
     },
     "openProjectIntegrationRemoveButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Remove')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Remove'), li:has(a[href*='integration_openproject']) button:has-text('Remove')"
     },
     "openProjectIntegrationDownloadEnableButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Download and enable')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Download and enable'), li:has(a[href*='integration_openproject']) button:has-text('Download and enable')"
     },
     "openProjectIntegrationDownloadForceEnableMenuItem": {
       "by": "locator",
@@ -525,7 +525,7 @@
     },
     "headerOpenProjectLink": {
       "by": "locator",
-      "value": "a.app-item[href*='openproject'], a.app-item:has-text('OpenProject'), #app-menu a[href*='openproject'], a[href^='https://openproject']"
+      "value": "a.app-item[href*='openproject'], a.app-item:has-text('OpenProject'), #app-menu a[href*='openproject'], a[href^='https://openproject'], header a:has-text('OpenProject'), #header a:has-text('OpenProject'), nav[aria-label='Applications menu'] a:has-text('OpenProject'), nav[aria-label='Applications'] a:has-text('OpenProject')"
     },
     "headerAppsMenuButton": {
       "by": "locator",
@@ -533,7 +533,7 @@
     },
     "unifiedSearchTrigger": {
       "by": "locator",
-      "value": "input.unified-search-input__input[role='combobox'], [role='combobox'][aria-label*='Apps, files'], button.unified-search-input__button, .unified-search-input__button"
+      "value": "input.unified-search-input__input[role='combobox'], [role='combobox'][aria-label*='Apps, files'], button.unified-search-input__button, .unified-search-input__button, #unified-search, button[aria-label='Unified search']"
     },
     "unifiedSearchInput": {
       "by": "locator",
@@ -683,11 +683,6 @@
       "by": "locator",
       "value": "#viewer .ProseMirror[contenteditable='true'], .viewer.modal-mask .ProseMirror[contenteditable='true']"
     },
-    "textViewerFileName": {
-      "by": "locator",
-      "value": "#viewer .modal-header__name, .viewer .modal-header__name, .modal-header__name"
-    },
-
     "textEditorFileRow": {
       "by": "locator",
       "value": "tr[data-cy-files-list-row-name], [data-cy-files-list-row-name], tr.files-list__row"

@@ -26,7 +26,7 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
 
   async waitForReady(): Promise<void> {
     await this.page.waitForURL(/.*(index\.php\/)?settings\/apps\/enabled.*/, { timeout: 20000 });
-    const dismissedWizard = await this.dismissFirstRunWizardIfPresent(2000);
+    const dismissedWizard = await this.dismissFirstRunWizardIfPresent(5000);
     if (dismissedWizard) {
       await this.navigateTo();
       await this.page.waitForURL(/.*(index\.php\/)?settings\/apps\/enabled.*/, { timeout: 20000 });
@@ -49,7 +49,7 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
 
   async waitForDisabledAppsReady(): Promise<void> {
     await this.page.waitForURL(/.*(index\.php\/)?settings\/apps\/disabled.*/, { timeout: 20000 });
-    const dismissedWizard = await this.dismissFirstRunWizardIfPresent(2000);
+    const dismissedWizard = await this.dismissFirstRunWizardIfPresent(5000);
     if (dismissedWizard) {
       await this.navigateToDisabledApps();
       await this.page.waitForURL(/.*(index\.php\/)?settings\/apps\/disabled.*/, { timeout: 20000 });
@@ -72,7 +72,7 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
       /.*(index\.php\/)?settings\/apps\/integration(?:\?|$|\/)/,
       { timeout: 20000 },
     );
-    const dismissedWizard = await this.dismissFirstRunWizardIfPresent(2000);
+    const dismissedWizard = await this.dismissFirstRunWizardIfPresent(5000);
     if (dismissedWizard) {
       await this.navigateToIntegrationsApps();
       await this.page.waitForURL(

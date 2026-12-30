@@ -44,7 +44,7 @@ export class NextcloudHeaderPage extends NextcloudBasePage {
   }
 
   async openUnifiedSearch(): Promise<void> {
-    // NC 35+: header search is an inline combobox (no separate __button). Older NC kept the button.
+    // NC 35+: inline combobox. NC 32: header button aria-label "Unified search".
     const trigger = this.getLocator('unifiedSearchTrigger').first();
     await trigger.waitFor({ state: 'visible', timeout: 15000 });
     // Providers may load on focus (older NC) or only after the first keystroke (NC 35).

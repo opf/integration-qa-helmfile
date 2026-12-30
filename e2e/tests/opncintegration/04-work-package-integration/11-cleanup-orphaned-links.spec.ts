@@ -20,7 +20,7 @@ import { runCleanupUncontaineredFileLinksJob } from '../../../utils/openproject-
 import { getErrorMessage } from '../../../utils/error-utils';
 import { logInfo, logError, logWarn } from '../../../utils/logger';
 import {
-  ampProjectFolder,
+  ampfProjectFolder,
   ensureFilesTabNextcloudConnected,
   integrationBrowserUser,
   isOauth2Setup,
@@ -31,13 +31,12 @@ const DEMO_PROJECT = 'demo-project';
 const SEED_SUFFIX = Date.now();
 const SEED_FOLDER = `tc-2268-${SEED_SUFFIX}`;
 const SEEDED_FILE = `orphan-cleanup-${SEED_SUFFIX}.md`;
-const SEEDED_FILE_PATH = `OpenProject/${ampProjectFolder}/${SEED_FOLDER}/${SEEDED_FILE}`;
 
 test.describe('Work Package Integration - Orphaned File Link Cleanup', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
 
   let tempWpId: number | undefined;
-  let seededFilePath = SEEDED_FILE_PATH;
+  let seededFilePath = '';
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -81,14 +80,15 @@ test.describe('Work Package Integration - Orphaned File Link Cleanup', dualSetup
           openProjectSession: true,
         });
         await homePage.waitForReady();
+        const projectFolder = await ampfProjectFolder();
+        seededFilePath = `OpenProject/${projectFolder}/${SEED_FOLDER}/${SEEDED_FILE}`;
         await seedAmpfFolderWithFile({
-          projectFolder: ampProjectFolder,
+          projectFolder,
           folderName: SEED_FOLDER,
           fileName: SEEDED_FILE,
           user,
           content: `# ${SEEDED_FILE}\nSeeded for orphaned file-link cleanup.\n`,
         });
-        seededFilePath = SEEDED_FILE_PATH;
       } catch (error: unknown) {
         logError('TC-2268', 'Setup failed:', getErrorMessage(error));
         throw error;
@@ -116,7 +116,7 @@ test.describe('Work Package Integration - Orphaned File Link Cleanup', dualSetup
           await filePicker.openLinkExistingFilesPicker();
           await filePicker.waitForLinkPickerReady();
           await expect(filePicker.getLocator('filesPickerModal')).toBeVisible();
-          await filePicker.ensureAtAmpfProjectFolder(ampProjectFolder);
+          await filePicker.ensureAtAmpfProjectFolder(await ampfProjectFolder());
 
           await filePicker.navigateIntoFolder(SEED_FOLDER);
           await expect(
@@ -193,7 +193,7 @@ test.describe('Work Package Integration - Orphaned File Link Cleanup', dualSetup
           for (const id of fileLinkIds) {
             expect(await fileLinkExists(id)).toBe(false);
           }
-          const remote = await downloadNextcloudFileText(SEEDED_FILE_PATH, user);
+          const remote = await downloadNextcloudFileText(seededFilePath, user);
           expect(remote).toContain(SEEDED_FILE);
         },
       );

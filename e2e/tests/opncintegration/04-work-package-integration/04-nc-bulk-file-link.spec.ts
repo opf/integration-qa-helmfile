@@ -33,6 +33,7 @@ const BULK_FILES = [
 test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTags, () => {
   test.describe.configure({ timeout: 300_000 });
   let workPackageId: number | undefined;
+  let workPackageSubject = '';
 
   test.beforeEach(() => {
     skipUnlessSetupMethod('sso-external', 'oauth2');
@@ -70,7 +71,9 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
       logInfo('TC-2245', 'Setup: uploading multiple files for bulk linking: %o', BULK_FILES);
       try {
         await prepareIntegrationUserForDemoStorage(page);
-        workPackageId = await createIsolatedDemoWorkPackage('NC bulk file link');
+        const created = await createIsolatedDemoWorkPackage('NC bulk file link');
+        workPackageId = created.id;
+        workPackageSubject = created.subject;
         for (const fileName of BULK_FILES) {
           await uploadNextcloudFile(fileName, `Content for ${fileName}\n`, user);
         }
@@ -107,7 +110,7 @@ test.describe('Work Package Integration - Nextcloud Bulk File Link', dualSetupTa
         'In modal, select target project from dropdown and search/select target work package, then click Link files',
         async () => {
           logInfo('TC-2245', 'Step 3: Searching and selecting WP #%s in bulk link modal', wpId);
-          await filesPage.linkWorkPackagesInBulkModal(wpId);
+          await filesPage.linkWorkPackagesInBulkModal(wpId, workPackageSubject);
           await filesPage.waitForBulkLinkSuccess();
         },
       );
