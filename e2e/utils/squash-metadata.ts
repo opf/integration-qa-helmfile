@@ -3,6 +3,13 @@ export const SQUASH_AUTOMATED_REFERENCE_ANNOTATION = 'squash_automated_test_refe
 export const SQUASH_DATASET_NAME_ANNOTATION = 'squash_dataset_name';
 export const SQUASH_STEP_COUNT_ANNOTATION = 'squash_step_count';
 
+/** Placeholder IDs used before Squash import. Publishing them makes the iteration sync throw. */
+export const MOCK_SQUASH_TEST_CASE_ID_MIN = 990000;
+
+export function isMockSquashTestCaseId(testCaseId: number | undefined): boolean {
+  return testCaseId !== undefined && testCaseId >= MOCK_SQUASH_TEST_CASE_ID_MIN;
+}
+
 const defaultRepositoryName = 'integration-qa-helmfile';
 
 interface SquashAnnotation {
