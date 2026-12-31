@@ -224,6 +224,10 @@
       "by": "locator",
       "value": "[data-test-selector='op-breadcrumb']"
     },
+    "filesPickerBreadcrumbAction": {
+      "by": "locator",
+      "value": "button.spot-breadcrumbs--crumb-action-item"
+    },
     "filesPickerLoadingIndicator": {
       "by": "locator",
       "value": "[data-test-selector='op-file-list--loading-indicator']"
