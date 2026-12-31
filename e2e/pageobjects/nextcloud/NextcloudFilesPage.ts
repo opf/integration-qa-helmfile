@@ -1,6 +1,7 @@
 import { expect, Locator, Page } from '@playwright/test';
 import { NextcloudBasePage } from './NextcloudBasePage';
 import { escapeForRegex } from '../../utils/url-helpers';
+import { logWarn } from '../../utils/logger';
 
 /** Dig numeric WP id out of NC create/work-packages JSON (shape varies by app version). */
 function extractWorkPackageIdFromCreateBody(body: unknown): number | undefined {
@@ -139,6 +140,115 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     });
     await this.getNoConnectionTextLocator().waitFor({ state: 'visible', timeout: timeoutMs });
     await this.getModalConnectButtonLocator().waitFor({ state: 'visible', timeout: timeoutMs });
+  }
+
+  private async openRowActions(fileName: string): Promise<void> {
+    const row = this.getFileRow(fileName);
+    await row.waitFor({ state: 'visible', timeout: 15000 });
+    await this.dismissFirstRunWizardIfPresent(8000);
+    const actionsBtn = row.getByRole('button', { name: 'Actions', exact: true }).first();
+    await actionsBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await actionsBtn.click();
+  }
+
+  private waitForDavRefusal(method: 'DELETE' | 'MOVE', folderName: string) {
+    return this.page.waitForResponse(
+      (response) =>
+        response.request().method() === method &&
+        response.url().includes('/remote.php/dav/files/') &&
+        decodeURIComponent(response.url()).includes(folderName) &&
+        response.status() >= 400,
+      { timeout: 15000 },
+    );
+  }
+
+  /** Try to delete a managed project folder. Returns the DAV refusal body. */
+  async deleteFolderExpectingProjectFolderGuard(folderName: string): Promise<string> {
+    await this.openRowActions(folderName);
+    const deleteItem = this.getLocator('filesRowDeleteMenuItem').first();
+    await deleteItem.waitFor({ state: 'visible', timeout: 10000 });
+    const refusal = this.waitForDavRefusal('DELETE', folderName);
+    await deleteItem.click();
+    const confirm = this.getLocator('filesDeleteConfirmButton').last();
+    if (await confirm.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await confirm.click();
+    }
+    await this.getLocator('filesDeleteFolderFailedToast').first().waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+    return (await refusal).text();
+  }
+
+  /** Try to rename a managed project folder. Returns the DAV refusal body. */
+  async renameFolderExpectingProjectFolderGuard(
+    folderName: string,
+    newName: string,
+  ): Promise<string> {
+    await this.openRowActions(folderName);
+    const renameItem = this.getLocator('filesRowRenameMenuItem').first();
+    // NC 32 shows Rename only when the parent folder allows CREATE. The managed
+    // project folder can omit that item while Delete folder is still offered.
+    const renameOffered = await renameItem
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!renameOffered) {
+      logWarn(
+        '[Nextcloud Files] Rename is not offered for %s; sending the MOVE the UI would have sent',
+        folderName,
+      );
+      await this.page.keyboard.press('Escape');
+      return this.moveFolderExpectingProjectFolderGuard(folderName, newName);
+    }
+    await renameItem.click();
+    const input = this.getLocator('filesRowRenameInput').first();
+    await input.waitFor({ state: 'visible', timeout: 10000 });
+    await input.fill(newName);
+    const refusal = this.waitForDavRefusal('MOVE', folderName);
+    const submit = this.getLocator('filesRowRenameSubmit').first();
+    if (await submit.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await submit.click();
+    } else {
+      await input.press('Enter');
+    }
+    return (await refusal).text();
+  }
+
+  /** NC 32 hides Rename for this folder; MOVE as the signed-in user and return the refusal body. */
+  private async moveFolderExpectingProjectFolderGuard(
+    folderName: string,
+    newName: string,
+  ): Promise<string> {
+    const result = await this.page.evaluate(
+      async ({ folderName: sourceName, newName: targetName }) => {
+        const uid = (
+          window as unknown as { OC?: { getCurrentUser?: () => { uid?: string } } }
+        ).OC?.getCurrentUser?.()?.uid;
+        const token = document.head?.dataset?.requesttoken;
+        if (!uid || !token) {
+          return { status: 0, body: 'Nextcloud session is missing uid or requesttoken' };
+        }
+        const parent = `${location.origin}/remote.php/dav/files/${encodeURIComponent(uid)}/OpenProject/`;
+        const response = await fetch(`${parent}${encodeURIComponent(sourceName)}`, {
+          method: 'MOVE',
+          credentials: 'same-origin',
+          headers: {
+            requesttoken: token,
+            Destination: `${parent}${encodeURIComponent(targetName)}`,
+            Overwrite: 'F',
+          },
+        });
+        return { status: response.status, body: await response.text() };
+      },
+      { folderName, newName },
+    );
+    if (result.status < 400) {
+      throw new Error(
+        `Managed folder rename was not refused for ${folderName}: HTTP ${result.status}`,
+      );
+    }
+    return result.body;
   }
 
   getFileRow(fileName: string): Locator {
