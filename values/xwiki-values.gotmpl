@@ -44,13 +44,13 @@ extraEnvVars:
   - name: OPENPROJECT_HOST
     value: https://{{ .Values.openproject.host }}
   - name: XWIKI_OAUTH_CLIENT_ID
-    value: {{ .Values.openproject.xwiki.clientId | quote }}
+    value: {{ .Values.openproject.oauth.xwiki.clientId | quote }}
   - name: XWIKI_OAUTH_CLIENT_SECRET
-    value: {{ .Values.openproject.xwiki.clientSecret | quote }}
-  - name: OPENPROJECT_OAUTH_CLIENT_ID
-    value: {{ .Values.xwiki.openproject.clientId | quote }}
-  - name: OPENPROJECT_OAUTH_CLIENT_SECRET
-    value: {{ .Values.xwiki.openproject.clientSecret | quote }}
+    value: {{ .Values.openproject.oauth.xwiki.clientSecret | quote }}
+  - name: OPENPROJECT_OAUTH_APP_ID
+    value: {{ .Values.openproject.oauth.openproject.appId | quote }}
+  - name: OPENPROJECT_OAUTH_APP_SECRET
+    value: {{ .Values.openproject.oauth.openproject.appSecret | quote }}
   {{- if not (.Values.previewMode | default false) }}
   - name: CURL_CA_BUNDLE
     value: {{ .Values.ingress.caCertFileMountPath }}

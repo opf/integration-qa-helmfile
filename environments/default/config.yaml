@@ -90,11 +90,16 @@ openproject:
   ############################################
   railsEnv: 'production'
   ############################################
-  # XWiki Connection                         #
+  # OAuth clients for XWiki Connection       #
   ############################################
-  xwiki:
-    clientId: xwiki-client-id
-    clientSecret: xwiki-client-secret
+  oauth:
+    openproject:
+      appId: op-client-id
+      appSecret: op-client-secret
+    # OIDC client to be registered in XWiki for OpenProject
+    xwiki:
+      clientId: xwiki-client-id
+      clientSecret: xwiki-client-secret
   ############################################
   # OpenProject feature flags                #
   ############################################
@@ -174,10 +179,6 @@ xwiki:
   version: '18.4.5'
   postgresql:
     password: xwiki
-  # OIDC client to be registered in XWiki for OpenProject
-  openproject:
-    clientId: op-client-id
-    clientSecret: op-client-secret
   extensions:
     openproject:
       version: '1.2.0'

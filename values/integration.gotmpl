@@ -1,4 +1,4 @@
-{{- $openprojectXwiki := .Values.openproject.xwiki | default dict -}}
+{{- $openprojectXwiki := .Values.openproject.oauth.xwiki | default dict -}}
 {{- $mcp := dig "mcp" dict .Values -}}
 {{- $adminPassword := .Values.adminPassword | default "admin" -}}
 {{- $userPassword := .Values.userPassword | default "1234" -}}

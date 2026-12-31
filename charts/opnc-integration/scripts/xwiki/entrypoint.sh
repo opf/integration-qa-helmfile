@@ -32,8 +32,8 @@ if [ -z "$XWIKI_OAUTH_CLIENT_ID" ] || [ -z "$XWIKI_OAUTH_CLIENT_SECRET" ]; then
     exit 1
 fi
 
-if [ -z "$OPENPROJECT_OAUTH_CLIENT_ID" ] || [ -z "$OPENPROJECT_OAUTH_CLIENT_SECRET" ]; then
-    echo "[ERROR] OPENPROJECT_OAUTH_CLIENT_ID or OPENPROJECT_OAUTH_CLIENT_SECRET is not set."
+if [ -z "$OPENPROJECT_OAUTH_APP_ID" ] || [ -z "$OPENPROJECT_OAUTH_APP_SECRET" ]; then
+    echo "[ERROR] OPENPROJECT_OAUTH_APP_ID or OPENPROJECT_OAUTH_APP_SECRET is not set."
     exit 1
 fi
 
@@ -148,7 +148,8 @@ echo ""
 echo "############################################"
 echo "# Start XWiki With Standard Flavor         #"
 echo "############################################"
-/entrypoint/start.sh | tee -a "$XWIKI_LOG_FILE" 2>&1 &
+setsid /entrypoint/start.sh > >(tee -a "$XWIKI_LOG_FILE") 2>&1 &
+XWIKI_PID=$!
 
 if [ "$SKIP_INSTALLATION_CHECK" = "no" ]; then
     wait_xwiki_installation
@@ -324,8 +325,8 @@ function setup_openproject_connection() {
             -d "{
                 \"connectionName\": \"openproject\",
                 \"serverURL\": \"$OPENPROJECT_HOST\",
-                \"clientId\": \"$XWIKI_OAUTH_CLIENT_ID\",
-                \"clientSecret\": \"$XWIKI_OAUTH_CLIENT_SECRET\"
+                \"clientId\": \"$OPENPROJECT_OAUTH_APP_ID\",
+                \"clientSecret\": \"$OPENPROJECT_OAUTH_APP_SECRET\"
             }" \
             -u "$SUPER_ADMIN_AUTH" -w "%{http_code}" -o /dev/null)
 
@@ -371,9 +372,9 @@ function add_openproject_oidc_client() {
             -H "XWiki-Form-Token: $FORM_TOKEN" \
             -H "Content-Type: application/x-www-form-urlencoded" \
             -d "className=XWiki.OIDC.Provider.ClientClass" \
-            -d "property#id=$OPENPROJECT_OAUTH_CLIENT_ID" \
-            -d "property#secret=$OPENPROJECT_OAUTH_CLIENT_SECRET" \
-            -d "property#redirectURIs=$OPENPROJECT_HOST/oauth_clients/openproject-$OPENPROJECT_OAUTH_CLIENT_ID/callback" \
+            -d "property#id=$XWIKI_OAUTH_CLIENT_ID" \
+            -d "property#secret=$XWIKI_OAUTH_CLIENT_SECRET" \
+            -d "property#redirectURIs=$OPENPROJECT_HOST/oauth_clients/$XWIKI_OAUTH_CLIENT_ID/callback" \
             -d "property#enabled=1" \
             -u "$SUPER_ADMIN_AUTH" -w "%{http_code}" -o /dev/null)
 
@@ -417,5 +418,21 @@ else
     add_openproject_oidc_client
 fi
 
-# Bring the XWiki server to the foreground.
+# stop XWiki server
+kill -TERM -- "$XWIKI_PID"
+timeout 120 tail --pid="$XWIKI_PID" -f /dev/null || kill -KILL "$XWIKI_PID"
+wait "$XWIKI_PID" 2>/dev/null || true
+
+echo "[INFO] Set TokenAuthService as the current authentication service"
+# Required to allow OIDC authentication with OpenProject
+# Perform this after stand flavor installation to ensure the authentication class is available.
+sed -i 's/.*\.authclass=.*/xwiki.authentication.authclass=org.xwiki.contrib.oidc.token.TokenAuthService/' $WEBAPPS_DIR/xwiki.cfg
+
+echo "[INFO] Restarting XWiki server..."
+# restart XWiki server to apply configuration changes
+/entrypoint/start.sh | tee -a "$XWIKI_LOG_FILE" 2>&1 &
+
+echo "[INFO] Waiting for wiki..."
+wait_for_url "$BASE_URL/bin/view/Main/" "XWiki main wiki"
+
 wait
