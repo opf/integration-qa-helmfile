@@ -1135,14 +1135,15 @@ export async function downloadNextcloudFileText(
 
 export interface SeedAmpfFolderWithFileOptions {
   projectFolder: string;
-  folderName: string;
+  /** Omit to seed the file directly under the AMPF project folder. */
+  folderName?: string;
   fileName: string;
   user: TestUser;
   content?: string | Buffer;
 }
 
 /**
- * Idempotently seed `OpenProject/<projectFolder>/<folderName>/<fileName>` via WebDAV.
+ * Idempotently seed `OpenProject/<projectFolder>[/<folderName>]/<fileName>` via WebDAV.
  * Leaves the folder and file in place for re-runs (no UI folder creation).
  * Retries when AMPF ACLs / groupfolders mounts lag after project-folder provisioning.
  */
@@ -1156,7 +1157,9 @@ export async function seedAmpfFolderWithFile(
     user,
     content = `# ${fileName}\nSeeded for E2E file-picker navigation.\n`
   } = options;
-  const folderPath = `OpenProject/${projectFolder}/${folderName}`;
+  const folderPath = folderName
+    ? `OpenProject/${projectFolder}/${folderName}`
+    : `OpenProject/${projectFolder}`;
   const filePath = `${folderPath}/${fileName}`;
   const maxAttempts = 8;
   let lastError: unknown;
