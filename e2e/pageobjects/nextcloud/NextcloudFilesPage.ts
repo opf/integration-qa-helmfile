@@ -141,6 +141,66 @@ export class NextcloudFilesPage extends NextcloudBasePage {
     await this.getModalConnectButtonLocator().waitFor({ state: 'visible', timeout: timeoutMs });
   }
 
+  private async openRowActions(fileName: string): Promise<void> {
+    const row = this.getFileRow(fileName);
+    await row.waitFor({ state: 'visible', timeout: 15000 });
+    await this.dismissFirstRunWizardIfPresent(8000);
+    const actionsBtn = row.getByRole('button', { name: 'Actions', exact: true }).first();
+    await actionsBtn.waitFor({ state: 'visible', timeout: 10000 });
+    await actionsBtn.click();
+  }
+
+  private waitForDavRefusal(method: 'DELETE' | 'MOVE', folderName: string) {
+    return this.page.waitForResponse(
+      (response) =>
+        response.request().method() === method &&
+        response.url().includes('/remote.php/dav/files/') &&
+        decodeURIComponent(response.url()).includes(folderName) &&
+        response.status() >= 400,
+      { timeout: 15000 },
+    );
+  }
+
+  /** Try to delete a managed project folder. Returns the DAV refusal body. */
+  async deleteFolderExpectingProjectFolderGuard(folderName: string): Promise<string> {
+    await this.openRowActions(folderName);
+    const deleteItem = this.getLocator('filesRowDeleteMenuItem').first();
+    await deleteItem.waitFor({ state: 'visible', timeout: 10000 });
+    const refusal = this.waitForDavRefusal('DELETE', folderName);
+    await deleteItem.click();
+    const confirm = this.getLocator('filesDeleteConfirmButton').last();
+    if (await confirm.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await confirm.click();
+    }
+    await this.getLocator('filesDeleteFolderFailedToast').first().waitFor({
+      state: 'visible',
+      timeout: 10000,
+    });
+    return (await refusal).text();
+  }
+
+  /** Try to rename a managed project folder. Returns the DAV refusal body. */
+  async renameFolderExpectingProjectFolderGuard(
+    folderName: string,
+    newName: string,
+  ): Promise<string> {
+    await this.openRowActions(folderName);
+    const renameItem = this.getLocator('filesRowRenameMenuItem').first();
+    await renameItem.waitFor({ state: 'visible', timeout: 10000 });
+    await renameItem.click();
+    const input = this.getLocator('filesRowRenameInput').first();
+    await input.waitFor({ state: 'visible', timeout: 10000 });
+    await input.fill(newName);
+    const refusal = this.waitForDavRefusal('MOVE', folderName);
+    const submit = this.getLocator('filesRowRenameSubmit').first();
+    if (await submit.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await submit.click();
+    } else {
+      await input.press('Enter');
+    }
+    return (await refusal).text();
+  }
+
   getFileRow(fileName: string): Locator {
     // NC 34+ stores the name on data-cy-files-list-row-name (data-cy-files-list-row is empty).
     return this.page

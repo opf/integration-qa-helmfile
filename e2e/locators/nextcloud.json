@@ -702,6 +702,43 @@
     "talkNewConversationButton": {
       "by": "locator",
       "value": "button[aria-label*='conversation'], button[aria-label*='Create'], .new-conversation button, button:has-text('Start conversation')"
+    },
+    "filesRowDeleteMenuItem": {
+      "by": "getByRole",
+      "value": {
+        "role": "menuitem",
+        "name": "Delete folder",
+        "options": { "exact": false }
+      }
+    },
+    "filesDeleteConfirmButton": {
+      "by": "getByRole",
+      "value": {
+        "role": "button",
+        "name": "Delete"
+      }
+    },
+    "filesRowRenameMenuItem": {
+      "by": "getByRole",
+      "value": {
+        "role": "menuitem",
+        "name": "Rename"
+      }
+    },
+    "filesRowRenameInput": {
+      "by": "locator",
+      "value": ".files-list__row-rename input, form.files-list__row-rename input"
+    },
+    "filesRowRenameSubmit": {
+      "by": "getByRole",
+      "value": {
+        "role": "button",
+        "name": "Rename"
+      }
+    },
+    "filesDeleteFolderFailedToast": {
+      "by": "getByText",
+      "value": "Delete folder: failed"
     }
   }
 }

@@ -7,6 +7,7 @@ import {
   SQUASH_DATASET_NAME_ANNOTATION,
   SQUASH_STEP_COUNT_ANNOTATION,
   SQUASH_TEST_CASE_ID_ANNOTATION,
+  isMockSquashTestCaseId,
   squashAutomatedReference,
 } from '../utils/squash-metadata';
 
@@ -142,7 +143,11 @@ async function main(): Promise<void> {
   const attachmentPolicy = getAttachmentPolicy();
   const collectedTests = mergeCollectedTests(
     collectMappedTests(report, reportRunDir, attachmentPolicy),
-  );
+  ).filter((test) => {
+    if (!isMockSquashTestCaseId(test.testCaseId)) return true;
+    logWarn(`[Squash TM] Skipping mock test case id ${test.testCaseId} (${test.title}).`);
+    return false;
+  });
 
   if (collectedTests.length === 0) {
     const message = 'No Squash-mapped Playwright tests were present in this report.';
