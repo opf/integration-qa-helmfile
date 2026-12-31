@@ -206,6 +206,19 @@ export class OpenProjectFilePickerModal extends OpenProjectBasePage {
     await breadcrumb.waitFor({ state: 'visible', timeout: 15000 });
   }
 
+  /** Click a parent breadcrumb. The current folder crumb is not a button. */
+  async clickBreadcrumb(name: string): Promise<void> {
+    const crumb = this.getLocator('filesPickerBreadcrumb').filter({ hasText: name }).first();
+    const action = crumb.locator(this.getCssLocatorValue('filesPickerBreadcrumbAction'));
+    await action.waitFor({ state: 'visible', timeout: 15000 });
+    await action.click();
+    const loading = this.getLocator('filesPickerLoadingIndicator');
+    if (await loading.isVisible({ timeout: 500 }).catch(() => false)) {
+      await loading.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => undefined);
+    }
+    await this.getLocator('filesPickerFileList').waitFor({ state: 'visible', timeout: 15000 });
+  }
+
   /**
    * When AMPF projectFolder is not registered, the picker opens at the user home listing
    * (Documents, OpenProject, …). Walk OpenProject → {projectFolder} to match SSO AMPF root.

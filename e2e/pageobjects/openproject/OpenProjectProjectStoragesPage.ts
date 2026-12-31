@@ -155,6 +155,46 @@ export class OpenProjectProjectStoragesPage extends OpenProjectBasePage {
     await this.selectAutomaticFolderModeAndAdd();
   }
 
+  /** Close the Nextcloud login nudge when the current user has not granted storage access. */
+  async dismissOAuthGrantNudgeIfPresent(): Promise<void> {
+    const later = this.getLocator('oauthGrantNudgeLaterButton').first();
+    if (await later.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await later.click();
+      await later.waitFor({ state: 'hidden', timeout: 10000 });
+    }
+  }
+
+  /** Open the edit form for the Nextcloud project storage row. */
+  async openNextcloudStorageEdit(): Promise<void> {
+    await this.dismissOAuthGrantNudgeIfPresent();
+    const edit = this.getLocator('nextcloudStorageEditButton').first();
+    await edit.waitFor({ state: 'visible', timeout: 10000 });
+    await edit.click();
+    await this.page.waitForURL(/\/settings\/project_storages\/\d+\/edit/, { timeout: 15000 });
+    await this.getLocator('automaticFolderModeRadio').waitFor({ state: 'visible', timeout: 10000 });
+  }
+
+  /**
+   * Change folder mode on the edit form and save.
+   * `automatic` is AMPF; `inactive` is No specific folder.
+   */
+  async setProjectFolderModeAndSave(mode: 'automatic' | 'inactive'): Promise<void> {
+    const radio =
+      mode === 'automatic'
+        ? this.getLocator('automaticFolderModeRadio')
+        : this.getLocator('inactiveFolderModeRadio');
+    await radio.waitFor({ state: 'visible', timeout: 10000 });
+    await radio.check();
+    const save = this.getLocator('projectStorageSaveButton').first();
+    await save.waitFor({ state: 'visible', timeout: 10000 });
+    await save.click();
+    await this.page.waitForURL(
+      /\/projects\/[^/]+\/settings\/project_storages\/external_file_storages/,
+      { timeout: 15000 },
+    );
+    await this.getLocator('nextcloudStorageRow').first().waitFor({ state: 'visible', timeout: 15000 });
+  }
+
   /**
    * Remove the Nextcloud project storage row (if present) so AMPF can be re-linked.
    */

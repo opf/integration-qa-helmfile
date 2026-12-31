@@ -177,6 +177,28 @@
       "by": "locator",
       "value": "table tbody tr:has(td.provider_type:has-text('Nextcloud'))"
     },
+    "oauthGrantNudgeLaterButton": {
+      "by": "getByRole",
+      "value": {
+        "role": "button",
+        "name": "I will do it later"
+      }
+    },
+    "nextcloudStorageEditButton": {
+      "by": "locator",
+      "value": "table tbody tr:has(td.provider_type:has-text('Nextcloud')) a.icon-edit"
+    },
+    "inactiveFolderModeRadio": {
+      "by": "locator",
+      "value": "#storages_project_storage_project_folder_mode_inactive"
+    },
+    "projectStorageSaveButton": {
+      "by": "getByRole",
+      "value": {
+        "role": "button",
+        "name": "Save"
+      }
+    },
     "nextcloudStorageRemoveButton": {
       "by": "locator",
       "value": "table tbody tr:has(td.provider_type:has-text('Nextcloud')) a[href*='delete'], table tbody tr:has(td.provider_type:has-text('Nextcloud')) button:has(.octicon-trash), table tbody tr:has(td.provider_type:has-text('Nextcloud')) a:has(.octicon-trash)"
@@ -223,6 +245,10 @@
     "filesPickerBreadcrumb": {
       "by": "locator",
       "value": "[data-test-selector='op-breadcrumb']"
+    },
+    "filesPickerBreadcrumbAction": {
+      "by": "locator",
+      "value": "button.spot-breadcrumbs--crumb-action-item"
     },
     "filesPickerLoadingIndicator": {
       "by": "locator",
