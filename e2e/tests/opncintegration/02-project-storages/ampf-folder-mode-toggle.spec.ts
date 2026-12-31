@@ -83,6 +83,8 @@ test.describe('AMPF folder mode toggle', dualSetupTags, () => {
 
       await test.step('On Nextcloud, locate the managed project folder', async () => {
         await ensureAmpfStorageSynced(page);
+        // PullPreview sync clears the browser session after Admin UI Sync now.
+        await loginOpenProjectAsStorageAdmin(page);
         await waitForAmpfFolderVisibleToUser(user, { projectFolder, timeoutMs: 120_000 });
       });
 
@@ -97,6 +99,7 @@ test.describe('AMPF folder mode toggle', dualSetupTags, () => {
 
       await test.step('On Nextcloud, re-check the managed project folder', async () => {
         await ensureAmpfStorageSynced(page);
+        await loginOpenProjectAsStorageAdmin(page);
         await waitForAmpfFolderHiddenFromUser(user, { projectFolder, timeoutMs: 120_000 });
       });
 
@@ -111,6 +114,7 @@ test.describe('AMPF folder mode toggle', dualSetupTags, () => {
 
       await test.step('On Nextcloud, re-check the managed project folder is visible again', async () => {
         await ensureAmpfStorageSynced(page);
+        await loginOpenProjectAsStorageAdmin(page);
         await waitForAmpfFolderVisibleToUser(user, { projectFolder, timeoutMs: 120_000 });
       });
     },
