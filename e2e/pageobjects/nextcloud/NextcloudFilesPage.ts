@@ -1,6 +1,7 @@
 import { expect, Locator, Page } from '@playwright/test';
 import { NextcloudBasePage } from './NextcloudBasePage';
 import { escapeForRegex } from '../../utils/url-helpers';
+import { logWarn } from '../../utils/logger';
 
 /** Dig numeric WP id out of NC create/work-packages JSON (shape varies by app version). */
 function extractWorkPackageIdFromCreateBody(body: unknown): number | undefined {
@@ -186,7 +187,20 @@ export class NextcloudFilesPage extends NextcloudBasePage {
   ): Promise<string> {
     await this.openRowActions(folderName);
     const renameItem = this.getLocator('filesRowRenameMenuItem').first();
-    await renameItem.waitFor({ state: 'visible', timeout: 10000 });
+    // NC 32 shows Rename only when the parent folder allows CREATE. The managed
+    // project folder can omit that item while Delete folder is still offered.
+    const renameOffered = await renameItem
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!renameOffered) {
+      logWarn(
+        '[Nextcloud Files] Rename is not offered for %s; sending the MOVE the UI would have sent',
+        folderName,
+      );
+      await this.page.keyboard.press('Escape');
+      return this.moveFolderExpectingProjectFolderGuard(folderName, newName);
+    }
     await renameItem.click();
     const input = this.getLocator('filesRowRenameInput').first();
     await input.waitFor({ state: 'visible', timeout: 10000 });
@@ -199,6 +213,42 @@ export class NextcloudFilesPage extends NextcloudBasePage {
       await input.press('Enter');
     }
     return (await refusal).text();
+  }
+
+  /** NC 32 hides Rename for this folder; MOVE as the signed-in user and return the refusal body. */
+  private async moveFolderExpectingProjectFolderGuard(
+    folderName: string,
+    newName: string,
+  ): Promise<string> {
+    const result = await this.page.evaluate(
+      async ({ folderName: sourceName, newName: targetName }) => {
+        const uid = (
+          window as unknown as { OC?: { getCurrentUser?: () => { uid?: string } } }
+        ).OC?.getCurrentUser?.()?.uid;
+        const token = document.head?.dataset?.requesttoken;
+        if (!uid || !token) {
+          return { status: 0, body: 'Nextcloud session is missing uid or requesttoken' };
+        }
+        const parent = `${location.origin}/remote.php/dav/files/${encodeURIComponent(uid)}/OpenProject/`;
+        const response = await fetch(`${parent}${encodeURIComponent(sourceName)}`, {
+          method: 'MOVE',
+          credentials: 'same-origin',
+          headers: {
+            requesttoken: token,
+            Destination: `${parent}${encodeURIComponent(targetName)}`,
+            Overwrite: 'F',
+          },
+        });
+        return { status: response.status, body: await response.text() };
+      },
+      { folderName, newName },
+    );
+    if (result.status < 400) {
+      throw new Error(
+        `Managed folder rename was not refused for ${folderName}: HTTP ${result.status}`,
+      );
+    }
+    return result.body;
   }
 
   getFileRow(fileName: string): Locator {
