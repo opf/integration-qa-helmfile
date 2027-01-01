@@ -12,19 +12,25 @@ probes:
         - "test -f /xwiki-ready"
     httpGet:
       enabled: false
-    initialDelaySeconds: 300
-    timeoutSeconds: 10
-    periodSeconds: 30
-    failureThreshold: 120
+    # Checks after 10 seconds (initialDelaySeconds)
+    # for 240 (failureThreshold) x 10 (periodSeconds) = 2400 seconds (40 minutes)
+    # Total wait: 40 minutes 10 seconds
+    initialDelaySeconds: 10
+    timeoutSeconds: 5
+    periodSeconds: 10
+    failureThreshold: 240
     successThreshold: 1
   liveness:
     enabled: false
   readiness:
     enabled: true
-    initialDelaySeconds: 120
-    timeoutSeconds: 10
-    periodSeconds: 30
-    failureThreshold: 40
+    # Checks after 30 seconds (initialDelaySeconds) once the startup probe has passed
+    # for 60 (failureThreshold) x 10 (periodSeconds) = 600 seconds (10 minutes)
+    # Total wait: 10 minutes 10 seconds
+    initialDelaySeconds: 30
+    timeoutSeconds: 5
+    periodSeconds: 10
+    failureThreshold: 60
     successThreshold: 1
     httpGet:
       enabled: true

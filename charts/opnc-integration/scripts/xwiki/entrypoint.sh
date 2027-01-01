@@ -100,11 +100,12 @@ wait_for_url() {
     local attempt=1
 
     while [ "$attempt" -le "$RETRY_API_CHECK_MAX_ATTEMPTS" ]; do
-        if curl -sf "$url" >/dev/null 2>&1; then
+        status=$(curl -sS "$url" -w "%{http_code}" -o /dev/null || echo "")
+        if [ "$status" -gt 199 ] && [ "$status" -lt 299 ]; then
             echo "[INFO] $label is ready."
             return 0
         fi
-        echo "[INFO] Waiting for $label... ($attempt/$RETRY_API_CHECK_MAX_ATTEMPTS)"
+        echo "[INFO] Code: $status. Waiting for $label... ($attempt/$RETRY_API_CHECK_MAX_ATTEMPTS)"
         sleep "$RETRY_SLEEP_SECONDS"
         attempt=$((attempt + 1))
     done
@@ -148,8 +149,7 @@ echo ""
 echo "############################################"
 echo "# Start XWiki With Standard Flavor         #"
 echo "############################################"
-setsid /entrypoint/start.sh > >(tee -a "$XWIKI_LOG_FILE") 2>&1 &
-XWIKI_PID=$!
+/entrypoint/start.sh | tee -a "$XWIKI_LOG_FILE" 2>&1 &
 
 if [ "$SKIP_INSTALLATION_CHECK" = "no" ]; then
     wait_xwiki_installation
@@ -392,6 +392,67 @@ function add_openproject_oidc_client() {
     return 1
 }
 
+function set_token_auth_service() {
+    local attempt=1
+    local config_endpoint="wikis/xwiki/spaces/XWiki/spaces/AuthService/pages/Configuration"
+    local req_body='<object xmlns="http://www.xwiki.org">
+    <className>XWiki.AuthService.ConfigurationClass</className>
+    <property name="authService">
+        <value>oidc-provider-bridge</value>
+    </property>
+</object>'
+
+    while [ "$attempt" -le "$RETRY_MAX_ATTEMPTS" ]; do
+        local page_status
+        local page_create_status
+        local set_config_status
+
+        page_status=$(curl -sS "$REST_URL/$config_endpoint" -u "$SUPER_ADMIN_AUTH" -w "%{http_code}" -o /dev/null)
+
+        # create configuration page if it does not exist
+        if [ "$page_status" -eq 404 ]; then
+            page_create_status=$(curl -sS -XPUT "$REST_URL/$config_endpoint" \
+            -d '<page xmlns="http://www.xwiki.org"><title>Configuration</title></page>' \
+            -u "$SUPER_ADMIN_AUTH" -w "%{http_code}" -o /dev/null)
+            if ! [ "$page_create_status" -lt 299 ]; then
+                echo "[WARN] Failed to create AuthService config page. Code: $page_create_status (attempt $attempt/$RETRY_MAX_ATTEMPTS)"
+                sleep "$RETRY_SLEEP_SECONDS"
+                attempt=$((attempt + 1))
+                continue
+            fi
+        fi
+
+        set_config_status=$(curl -sS -XPUT "$REST_URL/$config_endpoint/objects/XWiki.AuthService.ConfigurationClass/0" \
+            -H "Content-Type: application/xml" \
+            -d "$req_body" \
+            -u "$SUPER_ADMIN_AUTH" -w "%{http_code}" -o /dev/null)
+
+        if [ "$set_config_status" -eq 202 ]; then
+            echo "[INFO] Token-based Authenticator set successfully."
+            return 0
+        elif [ "$set_config_status" -eq 404 ]; then
+            # Configuration object not found, create new one
+            set_config_status=$(curl -sS -XPOST "$REST_URL/$config_endpoint/objects" \
+                -H "Content-Type: application/xml" \
+                -d "$req_body" \
+                -u "$SUPER_ADMIN_AUTH" -w "%{http_code}" -o /dev/null)
+
+            if [ "$set_config_status" -eq 201 ]; then
+                echo "[INFO] Token-based Authenticator set successfully."
+                return 0
+            fi
+        fi
+
+        echo "[WARN] Failed to set Token-based Authenticator. Code: $set_config_status (attempt $attempt/$RETRY_MAX_ATTEMPTS)"
+        sleep "$RETRY_SLEEP_SECONDS"
+        attempt=$((attempt + 1))
+    done
+
+    echo "[ERROR] Giving up on setting Token-based Authenticator."
+    return 1
+
+}
+
 get_form_token
 if [ -z "$FORM_TOKEN" ]; then
     echo "[INFO] Skipping extension install and openproject setup: form token is missing."
@@ -418,21 +479,9 @@ else
     add_openproject_oidc_client
 fi
 
-# stop XWiki server
-kill -TERM -- "$XWIKI_PID"
-timeout 120 tail --pid="$XWIKI_PID" -f /dev/null || kill -KILL "$XWIKI_PID"
-wait "$XWIKI_PID" 2>/dev/null || true
-
-echo "[INFO] Set TokenAuthService as the current authentication service"
+echo "[INFO] Set Token-based Authenticator as the current authentication service"
 # Required to allow OIDC authentication with OpenProject
 # Perform this after stand flavor installation to ensure the authentication class is available.
-sed -i 's/.*\.authclass=.*/xwiki.authentication.authclass=org.xwiki.contrib.oidc.token.TokenAuthService/' $WEBAPPS_DIR/xwiki.cfg
-
-echo "[INFO] Restarting XWiki server..."
-# restart XWiki server to apply configuration changes
-/entrypoint/start.sh | tee -a "$XWIKI_LOG_FILE" 2>&1 &
-
-echo "[INFO] Waiting for wiki..."
-wait_for_url "$BASE_URL/bin/view/Main/" "XWiki main wiki"
+set_token_auth_service
 
 wait
