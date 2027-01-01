@@ -116,11 +116,11 @@
     },
     "openProjectIntegrationAppRow": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']), li:has(a[href*='integration_openproject'])"
+      "value": "tr:has(a[href*='integration_openproject']), li:not(.action):has(a[href*='integration_openproject'])"
     },
     "openProjectIntegrationAppLink": {
       "by": "locator",
-      "value": "a[href*='settings/apps/enabled/integration_openproject'], a[href*='settings/apps/disabled/integration_openproject'], a[href*='settings/apps/integration/integration_openproject']"
+      "value": "a[href*='settings/apps/enabled/integration_openproject']:not([role='menuitem']), a[href*='settings/apps/disabled/integration_openproject']:not([role='menuitem']), a[href*='settings/apps/integration/integration_openproject']:not([role='menuitem'])"
     },
     "openProjectIntegrationAppVersion": {
       "by": "locator",
@@ -128,15 +128,15 @@
     },
     "openProjectIntegrationDisableButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Disable'), li:has(a[href*='integration_openproject']) button:has-text('Disable')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Disable'), li:not(.action):has(a[href*='integration_openproject']) button:has-text('Disable')"
     },
     "openProjectIntegrationEnableButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Enable'), li:has(a[href*='integration_openproject']) button:has-text('Enable')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Enable'), li:not(.action):has(a[href*='integration_openproject']) button:has-text('Enable')"
     },
     "openProjectIntegrationUpdateButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Update'), li:has(a[href*='integration_openproject']) button:has-text('Update')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Update'), li:not(.action):has(a[href*='integration_openproject']) button:has-text('Update')"
     },
     "pageBody": {
       "by": "locator",
@@ -144,7 +144,7 @@
     },
     "openProjectIntegrationActionsButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button[aria-label='Actions'], tr:has(a[href*='integration_openproject']) button[aria-label*='Actions'], li:has(a[href*='integration_openproject']) button[aria-label='Actions'], li:has(a[href*='integration_openproject']) button[aria-label*='Actions']"
+      "value": "tr:has(a[href*='integration_openproject']) button[aria-label='Actions'], tr:has(a[href*='integration_openproject']) button[aria-label*='Actions'], li:not(.action):has(a[href*='integration_openproject']) button[aria-label='Actions'], li:not(.action):has(a[href*='integration_openproject']) button[aria-label*='Actions']"
     },
     "openProjectIntegrationDisableMenuItem": {
       "by": "getByRole",
@@ -169,11 +169,11 @@
     },
     "openProjectIntegrationRemoveButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Remove'), li:has(a[href*='integration_openproject']) button:has-text('Remove')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Remove'), li:not(.action):has(a[href*='integration_openproject']) button:has-text('Remove')"
     },
     "openProjectIntegrationDownloadEnableButton": {
       "by": "locator",
-      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Download and enable'), li:has(a[href*='integration_openproject']) button:has-text('Download and enable')"
+      "value": "tr:has(a[href*='integration_openproject']) button:has-text('Download and enable'), li:not(.action):has(a[href*='integration_openproject']) button:has-text('Download and enable')"
     },
     "openProjectIntegrationDownloadForceEnableMenuItem": {
       "by": "locator",

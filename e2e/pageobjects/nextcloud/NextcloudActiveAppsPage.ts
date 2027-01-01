@@ -283,28 +283,34 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
       .toBe(true);
   }
 
-  async clickDisableOpenProjectIntegration(): Promise<void> {
+  /**
+   * Disable uses Nextcloud password confirmation in Lax mode, so the dialog
+   * appears once the confirmation window has lapsed. Confirm it before waiting
+   * for the disable POST.
+   */
+  async clickDisableOpenProjectIntegration(adminPassword: string): Promise<void> {
     logInfo('[Nextcloud Apps] Disabling OpenProject Integration');
     const target = await this.rowActionTarget(
       'openProjectIntegrationDisableButton',
       'openProjectIntegrationDisableMenuItem',
     );
-    const disableWait = this.page
-      .waitForResponse(
+    await target.click();
+    await this.confirmPasswordDialog(adminPassword);
+
+    await Promise.race([
+      this.page.waitForResponse(
         (response) =>
           response.url().includes('/apps/appstore/api/v1/apps/disable') &&
           response.request().method() === 'POST',
         { timeout: 20000 },
-      )
-      .catch(() => undefined);
-
-    await Promise.all([disableWait, target.click()]);
-
-    await this.getLocator('openProjectIntegrationAppRow')
-      .waitFor({ state: 'hidden', timeout: 20000 })
-      .catch(() => {
-        logDebug('[Nextcloud Apps] App row still visible after Disable; continuing');
-      });
+      ),
+      this.getLocator('openProjectIntegrationAppRow').waitFor({
+        state: 'hidden',
+        timeout: 20000,
+      }),
+    ]).catch(() => {
+      logDebug('[Nextcloud Apps] Disable response/row hide wait timed out; continuing');
+    });
   }
 
   /**
@@ -476,7 +482,7 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
       (await this.isUpdateButtonPresentForOpenProjectIntegration())
     ) {
       logInfo('[Nextcloud Apps] App enabled; disabling before Remove');
-      await this.clickDisableOpenProjectIntegration();
+      await this.clickDisableOpenProjectIntegration(adminPassword);
     }
 
     logInfo('[Nextcloud Apps] Opening Disabled apps to Remove OpenProject Integration');
@@ -498,7 +504,7 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
         (await this.isUpdateButtonPresentForOpenProjectIntegration())
       ) {
         logWarn('[Nextcloud Apps] Still enabled after Disabled miss; disabling then removing');
-        await this.clickDisableOpenProjectIntegration();
+        await this.clickDisableOpenProjectIntegration(adminPassword);
         await this.navigateToDisabledApps();
         await this.waitForDisabledAppsReady();
         await this.findOpenProjectIntegrationApp();
@@ -529,7 +535,7 @@ export class NextcloudActiveAppsPage extends NextcloudBasePage {
       return;
     }
 
-    logInfo('[Nextcloud Apps] Confirming password for app enable');
+    logInfo('[Nextcloud Apps] Confirming password for app action');
     await this.getLocator('passwordConfirmInput').fill(password);
     await this.getLocator('passwordConfirmButton').click();
     await dialog.waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {
