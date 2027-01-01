@@ -76,9 +76,14 @@ openproject:
     database: openproject
     username: openproject
     password: {{ $opDbPassword | quote }}
-  xwiki:
-    clientId: xwiki-client-id
-    clientSecret: {{ $xwikiOauthSecret | quote }}
+  oauth:
+    openproject:
+      appId: op-client-id
+      appSecret: op-client-secret
+    # OIDC client to be registered in XWiki for OpenProject
+    xwiki:
+      clientId: xwiki-client-id
+      clientSecret: {{ $xwikiOauthSecret | quote }}
   features:
     wikiEnhancements: {{ eq $wikiEnhancements "true" }}
 

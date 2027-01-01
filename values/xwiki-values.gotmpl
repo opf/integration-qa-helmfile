@@ -3,14 +3,34 @@ image:
   # Postgres variant (replaces Bitnami MySQL dependency).
   tag: {{ printf "%s-postgres-tomcat" (.Values.xwiki.version | default "17.10.15") | quote }}
 probes:
+  startup:
+    enabled: true
+    exec:
+      command:
+        - /bin/sh
+        - -c
+        - "test -f /xwiki-ready"
+    httpGet:
+      enabled: false
+    # Checks after 10 seconds (initialDelaySeconds)
+    # for 240 (failureThreshold) x 10 (periodSeconds) = 2400 seconds (40 minutes)
+    # Total wait: 40 minutes 10 seconds
+    initialDelaySeconds: 10
+    timeoutSeconds: 5
+    periodSeconds: 10
+    failureThreshold: 240
+    successThreshold: 1
   liveness:
     enabled: false
   readiness:
     enabled: true
-    initialDelaySeconds: 120
-    timeoutSeconds: 10
-    periodSeconds: 30
-    failureThreshold: 40
+    # Checks after 30 seconds (initialDelaySeconds) once the startup probe has passed
+    # for 60 (failureThreshold) x 10 (periodSeconds) = 600 seconds (10 minutes)
+    # Total wait: 10 minutes 10 seconds
+    initialDelaySeconds: 30
+    timeoutSeconds: 5
+    periodSeconds: 10
+    failureThreshold: 60
     successThreshold: 1
     httpGet:
       enabled: true
@@ -29,19 +49,39 @@ extraEnvVars:
     value: {{ .Values.xwiki.extensions.openproject.version | default "1.2.0" | quote }}
   - name: OPENPROJECT_HOST
     value: https://{{ .Values.openproject.host }}
-  - name: OPENPROJECT_CLIENT_ID
-    value: {{ .Values.openproject.xwiki.clientId | quote }}
-  - name: OPENPROJECT_CLIENT_SECRET
-    value: {{ .Values.openproject.xwiki.clientSecret | quote }}
+  - name: XWIKI_OAUTH_CLIENT_ID
+    value: {{ .Values.openproject.oauth.xwiki.clientId | quote }}
+  - name: XWIKI_OAUTH_CLIENT_SECRET
+    value: {{ .Values.openproject.oauth.xwiki.clientSecret | quote }}
+  - name: OPENPROJECT_OAUTH_APP_ID
+    value: {{ .Values.openproject.oauth.openproject.appId | quote }}
+  - name: OPENPROJECT_OAUTH_APP_SECRET
+    value: {{ .Values.openproject.oauth.openproject.appSecret | quote }}
+  {{- if not (.Values.previewMode | default false) }}
+  - name: CURL_CA_BUNDLE
+    value: {{ .Values.ingress.caCertFileMountPath }}
+  - name: SSL_CERT_FILE
+    value: {{ .Values.ingress.caCertFileMountPath }}
+  {{- end }}
 extraVolumes:
   - name: xwiki-entrypoint
     configMap:
       name: xwiki-entrypoint-configmap
       defaultMode: 0755
+  {{- if not (.Values.previewMode | default false) }}
+  - name: ca-cert
+    secret:
+      secretName: {{ or .Values.ingress.tlsSecretName .Values.ingress.existingTlsSecretName }}
+  {{- end }}
 extraVolumeMounts:
   - name: xwiki-entrypoint
     mountPath: /entrypoint.sh
     subPath: entrypoint.sh
+  {{- if not (.Values.previewMode | default false) }}
+  - name: ca-cert
+    mountPath: {{ .Values.ingress.caCertFileMountPath }}
+    subPath: ca.crt
+  {{- end }}
 mysql:
   enabled: false
 postgresql:
@@ -63,3 +103,11 @@ containerSecurityContext:
       - ALL
   seccompProfile:
     type: RuntimeDefault
+  primary:
+    startupProbe:
+      enabled: true
+      initialDelaySeconds: 30
+      timeoutSeconds: 5
+      periodSeconds: 10
+      failureThreshold: 60
+      successThreshold: 1

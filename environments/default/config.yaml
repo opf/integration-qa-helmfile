@@ -90,11 +90,16 @@ openproject:
   ############################################
   railsEnv: 'production'
   ############################################
-  # XWiki Connection                         #
+  # OAuth clients for XWiki Connection       #
   ############################################
-  xwiki:
-    clientId: xwiki-client-id
-    clientSecret: xwiki-client-secret
+  oauth:
+    openproject:
+      appId: op-client-id
+      appSecret: op-client-secret
+    # OIDC client to be registered in XWiki for OpenProject
+    xwiki:
+      clientId: xwiki-client-id
+      clientSecret: xwiki-client-secret
   ############################################
   # OpenProject feature flags                #
   ############################################
@@ -171,7 +176,7 @@ xwiki:
   # Full integration default. Local MCP: override with enabled: false.
   enabled: true
   host: xwiki.test
-  version: '17.10.15'
+  version: '18.4.5'
   postgresql:
     password: xwiki
   extensions:
@@ -197,4 +202,3 @@ squashtm:
   version: ''
   # Optional local override of Squash default admin/admin. PullPreview requires this via env.
   adminPassword: ''
-

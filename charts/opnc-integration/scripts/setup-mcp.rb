@@ -80,7 +80,7 @@ oauth_token.application_id = oauth_app.id
 oauth_token.expires_in = 86400 * 365
 oauth_token.revoked_at = nil
 oauth_token.save!
-# Write the hash via update_column: token= hashes again (same as setup-xwiki-oauth.rb).
+# Write the hash via update_column: token= hashes again.
 oauth_token.update_column(
   :token,
   Doorkeeper::AccessToken.secret_strategy.transform_secret(raw_oauth_token)

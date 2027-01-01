@@ -1,4 +1,3 @@
-{{- $openprojectXwiki := .Values.openproject.xwiki | default dict -}}
 {{- $mcp := dig "mcp" dict .Values -}}
 {{- $adminPassword := .Values.adminPassword | default "admin" -}}
 {{- $userPassword := .Values.userPassword | default "1234" -}}
@@ -92,9 +91,6 @@ openproject:
   standalone: {{ $standalone }}
   enableTestSetup: {{ .Values.openproject.enableTestSetup | default false }}
   railsEnv: {{ .Values.openproject.railsEnv | quote }}
-  xwiki:
-    clientId: {{ $openprojectXwiki.clientId | default "xwiki-client-id" | quote }}
-    clientSecret: {{ $openprojectXwiki.clientSecret | default "xwiki-client-secret" | quote }}
 
 {{- if not (.Values.previewMode | default false) }}
 extraVolumes:
