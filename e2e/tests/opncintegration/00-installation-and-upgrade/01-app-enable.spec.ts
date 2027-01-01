@@ -57,7 +57,7 @@ test.describe('Installation & Upgrade - Enable App', dualSetupTags, () => {
 
           if (wasEnabled) {
             logInfo('TC-2147', 'App is enabled; disabling to exercise Enable');
-            await activeAppsPage.clickDisableOpenProjectIntegration();
+            await activeAppsPage.clickDisableOpenProjectIntegration(NC_ADMIN_USER.password);
           }
 
           await activeAppsPage.navigateToDisabledApps();
